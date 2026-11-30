@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package configlock coordinates Talos read/modify/apply operations across
-// controllers and manager replicas using a per-Machine Kubernetes Lease.
+// controllers and manager replicas using a per-Dockyards-Node Kubernetes Lease.
 package configlock
 
 import (
@@ -13,11 +13,11 @@ import (
 	"fmt"
 	"time"
 
+	dockyardsv1 "github.com/sudoswedenab/dockyards-backend/api/v1alpha3"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
-	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -29,19 +29,21 @@ type Locker struct {
 	Reader client.Reader
 }
 
-// WithMachine serializes a bounded operation for a namespaced Machine name.
-func (l *Locker) WithMachine(ctx context.Context, machine *clusterv1.Machine, fn func(context.Context) error) error {
+// WithNode serializes a bounded operation for a namespaced Dockyards Node name.
+// All writers must resolve the same management-cluster Node before acquiring
+// this lock, and keep the complete Talos read/modify/apply operation inside fn.
+func (l *Locker) WithNode(ctx context.Context, node *dockyardsv1.Node, fn func(context.Context) error) error {
 	reader := l.Reader
 	if reader == nil {
 		reader = l.Client
 	}
-	digest := sha256.Sum256([]byte(machine.Namespace + "/" + machine.Name))
-	key := client.ObjectKey{Namespace: machine.Namespace, Name: fmt.Sprintf("talos-config-%x", digest[:20])}
+	digest := sha256.Sum256([]byte(node.Namespace + "/" + node.Name))
+	key := client.ObjectKey{Namespace: node.Namespace, Name: fmt.Sprintf("talos-node-config-%x", digest[:20])}
 	var owner *metav1.OwnerReference
-	if machine.UID != "" {
+	if node.UID != "" {
 		owner = &metav1.OwnerReference{
-			APIVersion: clusterv1.GroupVersion.String(), Kind: "Machine",
-			Name: machine.Name, UID: machine.UID,
+			APIVersion: dockyardsv1.GroupVersion.String(), Kind: dockyardsv1.NodeKind,
+			Name: node.Name, UID: node.UID,
 		}
 	}
 	holder := rand.Text()
@@ -60,7 +62,7 @@ func (l *Locker) WithMachine(ctx context.Context, machine *clusterv1.Machine, fn
 		case <-acquireCtx.Done():
 			timer.Stop()
 
-			return errors.New("talos machine configuration is locked by another writer")
+			return errors.New("talos node configuration is locked by another writer")
 		case <-timer.C:
 		}
 	}

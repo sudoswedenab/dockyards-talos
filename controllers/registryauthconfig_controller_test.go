@@ -83,6 +83,11 @@ func authFixture(t *testing.T, extra ...client.Object) (*RegistryAuthConfigRecon
 	cp := objects[5].(*clusterv1.Machine)
 	cp.Labels = map[string]string{clusterv1.MachineControlPlaneLabel: ""}
 	objects = append(objects, extra...)
+	for _, obj := range objects {
+		if machine, ok := obj.(*clusterv1.Machine); ok {
+			objects = append(objects, testDockyardsNodeForMachine(machine))
+		}
+	}
 	c := fake.NewClientBuilder().WithScheme(scheme).
 		WithStatusSubresource(&talosv1.RegistryAuthConfig{}, &clusterv1.Machine{}).
 		WithObjects(objects...).Build()
@@ -94,7 +99,12 @@ func authFixture(t *testing.T, extra ...client.Object) (*RegistryAuthConfigRecon
 func authMachine(name, namespace, cluster, address string) *clusterv1.Machine {
 	return &clusterv1.Machine{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
-		Spec:       clusterv1.MachineSpec{ClusterName: cluster},
+		Spec: clusterv1.MachineSpec{
+			ClusterName: cluster,
+			InfrastructureRef: clusterv1.ContractVersionedObjectReference{
+				Name: name + "-infra",
+			},
+		},
 		Status: clusterv1.MachineStatus{Addresses: clusterv1.MachineAddresses{
 			{Type: clusterv1.MachineInternalIP, Address: address},
 		}},
@@ -119,6 +129,29 @@ func reconcileAuth(t *testing.T, r *RegistryAuthConfigReconciler, req ctrl.Reque
 
 func TestRegistryAuthAppliesToBothRolesAndOwnsResource(t *testing.T) {
 	r, applier, req := authFixture(t)
+	applier.beforeCall = func() {
+		var leases coordinationv1.LeaseList
+		if err := r.List(t.Context(), &leases); err != nil {
+			t.Fatal(err)
+		}
+		held := 0
+		for _, lease := range leases.Items {
+			if len(lease.OwnerReferences) != 1 {
+				t.Fatal("lease must have a Dockyards Node owner")
+			}
+			owner := lease.OwnerReferences[0]
+			if owner.APIVersion != dockyardsv1.GroupVersion.String() || owner.Kind != dockyardsv1.NodeKind ||
+				(owner.Name != "controlplane-infra" && owner.Name != "worker-infra") {
+				t.Fatalf("unexpected configuration lock owner: %+v", owner)
+			}
+			if lease.Spec.HolderIdentity != nil && *lease.Spec.HolderIdentity != "" {
+				held++
+			}
+		}
+		if held != 1 {
+			t.Fatal("registry authentication must run inside a Dockyards Node lock")
+		}
+	}
 	config := reconcileAuth(t, r, req)
 	if len(applier.calls) != 2 || applier.calls[0].address != "10.0.0.1" || applier.calls[1].address != "10.0.0.2" {
 		t.Fatalf("incorrect targets: %d calls", len(applier.calls))
@@ -155,7 +188,11 @@ func TestRegistryAuthSecretRotationAndNewMachine(t *testing.T) {
 	if err := r.Update(t.Context(), &secret); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Create(t.Context(), authMachine("new-worker", "org-a", "production", "10.0.0.5")); err != nil {
+	newMachine := authMachine("new-worker", "org-a", "production", "10.0.0.5")
+	if err := r.Create(t.Context(), newMachine); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Create(t.Context(), testDockyardsNodeForMachine(newMachine)); err != nil {
 		t.Fatal(err)
 	}
 	applier.calls = nil
@@ -199,6 +236,50 @@ func TestRegistryAuthPartialFailureAndRecovery(t *testing.T) {
 	config = reconcileAuth(t, r, req)
 	if !meta.IsStatusConditionTrue(config.Status.Conditions, "Ready") {
 		t.Fatal("did not recover")
+	}
+}
+
+func TestRegistryAuthWaitsForDockyardsNode(t *testing.T) {
+	for _, deleting := range []bool{false, true} {
+		t.Run(map[bool]string{false: "missing", true: "deleting"}[deleting], func(t *testing.T) {
+			r, applier, req := authFixture(t)
+			key := client.ObjectKey{Namespace: "org-a", Name: "worker-infra"}
+			var node dockyardsv1.Node
+			if err := r.Get(t.Context(), key, &node); err != nil {
+				t.Fatal(err)
+			}
+			if deleting {
+				node.Finalizers = []string{"test"}
+				if err := r.Update(t.Context(), &node); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := r.Delete(t.Context(), &node); err != nil {
+				t.Fatal(err)
+			}
+			config := reconcileAuth(t, r, req)
+			if config.Status.AppliedMachines != 1 || len(applier.calls) != 1 ||
+				meta.IsStatusConditionTrue(config.Status.Conditions, "Ready") {
+				t.Fatal("configuration was applied without a live Dockyards Node")
+			}
+			var leases coordinationv1.LeaseList
+			if err := r.List(t.Context(), &leases); err != nil {
+				t.Fatal(err)
+			}
+			if len(leases.Items) != 1 || leases.Items[0].OwnerReferences[0].Name != "controlplane-infra" {
+				t.Fatal("created a fallback lock for a missing or deleting Dockyards Node")
+			}
+			if !deleting {
+				node.ResourceVersion = ""
+				if err := r.Create(t.Context(), &node); err != nil {
+					t.Fatal(err)
+				}
+				config = reconcileAuth(t, r, req)
+				if !meta.IsStatusConditionTrue(config.Status.Conditions, "Ready") {
+					t.Fatal("did not recover after the Dockyards Node was created")
+				}
+			}
+		})
 	}
 }
 

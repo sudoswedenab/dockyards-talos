@@ -161,11 +161,22 @@ kubectl -n org-a get registryauthconfigs
 kubectl -n org-a describe registryauthconfig production-jcr
 ```
 
-Registry auth and route controllers share per-Machine Kubernetes Leases for
+Registry auth and route controllers share per-Dockyards-Node Kubernetes Leases for
 read/modify/apply safety across controllers and manager replicas. Operations are
 bounded to 90 seconds inside a 120-second lease. Other Talos configuration writers
 must participate in the same protocol; it cannot protect against uncoordinated
 external writes.
+
+Leases live in the management cluster, in the Dockyards Node's namespace, and
+are owned by that Node. Their names are `talos-node-config-` followed by the first
+20 bytes of SHA-256 of `<namespace>/<node-name>`, encoded as lowercase hex.
+Controllers resolve the Node using the Machine's namespace and
+`spec.infrastructureRef.name`, matching `dockyards-cluster-api`. Missing or
+deleting Dockyards Nodes are retried without writing Talos configuration; there
+is no Machine-based lock fallback.
+
+This protocol differs from the previous per-Machine leases. Stop old controller
+replicas before starting Node-locking replicas; mixed versions do not coordinate.
 
 ## Release Reconciler
 

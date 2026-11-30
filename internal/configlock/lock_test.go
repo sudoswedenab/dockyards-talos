@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
+	dockyardsv1 "github.com/sudoswedenab/dockyards-backend/api/v1alpha3"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
-	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
@@ -54,11 +54,11 @@ func TestAcquireExclusionAndExpiry(t *testing.T) {
 	}
 }
 
-func TestWithMachineReleasesAfterFailure(t *testing.T) {
+func TestWithNodeReleasesAfterFailure(t *testing.T) {
 	l := testLocker(t)
-	key := &clusterv1.Machine{ObjectMeta: metav1.ObjectMeta{Namespace: "org-a", Name: "worker", UID: "worker-uid"}}
+	key := &dockyardsv1.Node{ObjectMeta: metav1.ObjectMeta{Namespace: "org-a", Name: "worker", UID: "worker-uid"}}
 	wantError := errors.New("operation failed")
-	err := l.WithMachine(t.Context(), key, func(ctx context.Context) error {
+	err := l.WithNode(t.Context(), key, func(ctx context.Context) error {
 		deadline, ok := ctx.Deadline()
 		if !ok || time.Until(deadline) > 90*time.Second {
 			t.Fatal("callback does not have a bounded deadline")
@@ -76,32 +76,36 @@ func TestWithMachineReleasesAfterFailure(t *testing.T) {
 		t.Fatal("lease was not released")
 	}
 	if len(leases.Items[0].OwnerReferences) != 1 || leases.Items[0].OwnerReferences[0].UID != key.UID {
-		t.Fatal("lease is not owned by the Machine")
+		t.Fatal("lease is not owned by the Dockyards Node")
 	}
-	if err := l.WithMachine(t.Context(), key, func(context.Context) error { return nil }); err != nil {
+	owner := leases.Items[0].OwnerReferences[0]
+	if owner.APIVersion != dockyardsv1.GroupVersion.String() || owner.Kind != dockyardsv1.NodeKind || owner.Name != key.Name {
+		t.Fatalf("incorrect lease owner: %+v", owner)
+	}
+	if err := l.WithNode(t.Context(), key, func(context.Context) error { return nil }); err != nil {
 		t.Fatal("subsequent operation could not acquire lock")
 	}
 }
 
-func TestWithMachineSerializesAcrossLockers(t *testing.T) {
+func TestWithNodeSerializesAcrossLockers(t *testing.T) {
 	first := testLocker(t)
 	second := &Locker{Client: first.Client, Reader: first.Reader}
-	key := &clusterv1.Machine{ObjectMeta: metav1.ObjectMeta{Namespace: "org-a", Name: "worker"}}
-	err := first.WithMachine(t.Context(), key, func(context.Context) error {
+	key := &dockyardsv1.Node{ObjectMeta: metav1.ObjectMeta{Namespace: "org-a", Name: "worker"}}
+	err := first.WithNode(t.Context(), key, func(context.Context) error {
 		// Use an already-cancelled context so the competing writer cannot wait
 		// until the outer operation releases the lock.
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		called := false
-		err := second.WithMachine(ctx, key, func(context.Context) error {
+		err := second.WithNode(ctx, key.DeepCopy(), func(context.Context) error {
 			called = true
 			return nil
 		})
 		if err == nil || called {
-			t.Fatal("a second locker entered the same Machine operation")
+			t.Fatal("a second locker entered the same Dockyards Node operation")
 		}
-		// A distinct Machine is not blocked.
-		return second.WithMachine(t.Context(), &clusterv1.Machine{ObjectMeta: metav1.ObjectMeta{Namespace: "org-a", Name: "other"}}, func(context.Context) error { return nil })
+		// A distinct Dockyards Node is not blocked.
+		return second.WithNode(t.Context(), &dockyardsv1.Node{ObjectMeta: metav1.ObjectMeta{Namespace: "org-a", Name: "other"}}, func(context.Context) error { return nil })
 	})
 	if err != nil {
 		t.Fatal(err)

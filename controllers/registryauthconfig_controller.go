@@ -33,6 +33,7 @@ type RegistryAuthApplier interface {
 // +kubebuilder:rbac:groups=talos.dockyards.io,resources=registryauthconfigs,verbs=get;list;watch;patch;update
 // +kubebuilder:rbac:groups=talos.dockyards.io,resources=registryauthconfigs/status,verbs=get;patch;update
 // +kubebuilder:rbac:groups=dockyards.io,resources=clusters,verbs=get;list;watch
+// +kubebuilder:rbac:groups=dockyards.io,resources=nodes,verbs=get
 // +kubebuilder:rbac:groups=cluster.x-k8s.io,resources=clusters,verbs=get;list;watch
 // +kubebuilder:rbac:groups=cluster.x-k8s.io,resources=machines,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
@@ -240,7 +241,13 @@ func (r *RegistryAuthConfigReconciler) Reconcile(ctx context.Context, req ctrl.R
 
 			continue
 		}
-		err = locker.WithMachine(ctx, machine, func(ctx context.Context) error {
+		dockyardsNode, err := extractDockyardsNodeFromMachine(ctx, r.reader(), machine)
+		if err != nil {
+			failed++
+
+			continue
+		}
+		err = locker.WithNode(ctx, dockyardsNode, func(ctx context.Context) error {
 			_, err := applier.EnsureAuth(ctx, node.Address, talosConfig, config.Spec.Registry, credentials)
 
 			return err
