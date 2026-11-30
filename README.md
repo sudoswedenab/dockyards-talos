@@ -2,10 +2,11 @@
 
 `dockyards-talos` is a controller-runtime based component for Talos-related control-plane tasks in Dockyards.
 
-It currently bundles three main areas of functionality:
+It currently bundles four main areas of functionality:
 
 - `Release` reconciliation for Dockyards release metadata (`dockyards.io/v1alpha3`)
 - `LinkConfig` reconciliation for Talos node routes (`talos.dockyards.io/v1alpha3`)
+- `RegistryAuthConfig` reconciliation for per-cluster registry credentials
 - optional Talos discovery gRPC service
 
 ## What This Component Runs
@@ -16,6 +17,7 @@ Primary manager binary:
   - runs the controller manager
   - runs `DockyardsReleaseReconciler`
   - runs `LinkConfigReconciler`
+  - runs `RegistryAuthConfigReconciler`
   - can optionally enable webhook handling
   - can optionally host discovery service in-process (`--enable-discovery-service=true`)
 
@@ -91,6 +93,79 @@ When gateway is not explicitly provided, the controller:
 - reads annotation `k8s.ovn.org/pod-networks`
 - selects the network entry matching the machine internal IP
 - uses `gateway_ip` (or first value in `gateway_ips`) as route gateway
+
+## Registry Authentication Reconciler
+
+`RegistryAuthConfig` is a namespaced, cluster-specific resource. Its `clusterRef`
+names a **Dockyards** `dockyards.io` Cluster in the same namespace, whose CAPI
+Cluster and `<cluster>-talosconfig` Secret have the same name/prefix.
+The controller adds a controller owner reference to the Dockyards Cluster so
+Kubernetes garbage-collects the resource with the cluster.
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: corporate-jcr
+  namespace: org-a
+type: Opaque
+stringData:
+  username: talos-puller
+  password: "<JCR access token>"
+---
+apiVersion: talos.dockyards.io/v1alpha3
+kind: RegistryAuthConfig
+metadata:
+  name: production-jcr
+  namespace: org-a
+spec:
+  clusterRef:
+    name: production
+  registry: jcr.corp.example
+  credentialsSecretRef:
+    name: corporate-jcr
+```
+
+The registry is the **endpoint hostname**, including a nonstandard port, without
+a URL scheme or repository path. With `RegistryMirrorConfig`, use the JCR mirror
+hostname here, not the upstream `docker.io` name. Mirror and registry TLS
+configuration are not managed by this controller.
+
+- Requires Talos **1.14+** for automatic CRI restarts after auth changes.
+- Targets all non-deleting CAPI Machines in the referenced cluster and namespace,
+  including both control planes and workers. New nodes are reconciled once their
+  IP/Talos API is available.
+- Watches the credential and Talos API Secrets. Rotate a token by updating the
+  credential Secret; there is no CAPI bootstrap/template mutation or node rollout.
+- Accepts exactly one Secret authentication method: `username` + `password`,
+  `auth` (base64 `username:password`), or `identityToken`.
+- Rejects conflicting auth resources for the same cluster and registry.
+  Cluster and registry references are immutable; create a new resource to change
+  targets. Credential Secret references can change.
+- Checks for drift every five minutes and retries failures every 30 seconds.
+  Paused clusters/Machines are not modified.
+- `Ready`, targeted/applied counts, observed generation, and the attempted
+  credential Secret UID/resourceVersion are visible in status. `Ready=True` means
+  all currently targeted nodes accepted the config—not a successful login/image
+  pull or verification that CRI's asynchronous restart has completed.
+- No credentials or raw Talos errors are stored in status, annotations, or logs.
+- **Deletion retains credentials on existing nodes.** There is no cleanup
+  finalizer, avoiding blocked cluster deletion when nodes are unreachable.
+  Revoke tokens at JCR when access must be removed.
+- Does not issue/renew tokens or solve bootstrap access to private registries.
+  Provisioning still needs working credentials if registry access is required
+  before the Talos API becomes reachable.
+
+```sh
+kubectl -n org-a get registryauthconfigs
+kubectl -n org-a describe registryauthconfig production-jcr
+```
+
+Registry auth and route controllers share per-Machine Kubernetes Leases for
+read/modify/apply safety across controllers and manager replicas. Operations are
+bounded to 90 seconds inside a 120-second lease. Other Talos configuration writers
+must participate in the same protocol; it cannot protect against uncoordinated
+external writes.
 
 ## Release Reconciler
 

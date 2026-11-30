@@ -15,6 +15,7 @@ require (
 	github.com/siderolabs/talos/pkg/machinery v1.14.0
 	github.com/spf13/pflag v1.0.10
 	github.com/sudoswedenab/dockyards-backend/api v0.0.0-20260909110026-98ca22a3105e
+	github.com/sudoswedenab/dockyards-talos/pkg/registryauth v0.0.0
 	go.yaml.in/yaml/v4 v4.0.0-rc.6
 	google.golang.org/grpc v1.83.2
 	google.golang.org/protobuf v1.36.12
@@ -24,6 +25,8 @@ require (
 	sigs.k8s.io/cluster-api v1.13.0
 	sigs.k8s.io/controller-runtime v0.25.0
 )
+
+replace github.com/sudoswedenab/dockyards-talos/pkg/registryauth => ./pkg/registryauth
 
 require (
 	cel.dev/expr v0.25.2 // indirect

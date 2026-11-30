@@ -37,6 +37,14 @@ rules:
 - apiGroups:
   - cluster.x-k8s.io
   resources:
+  - clusters
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - cluster.x-k8s.io
+  resources:
   - machines
   verbs:
   - get
@@ -55,6 +63,14 @@ rules:
   - list
   - patch
   - update
+  - watch
+- apiGroups:
+  - dockyards.io
+  resources:
+  - clusters
+  verbs:
+  - get
+  - list
   - watch
 - apiGroups:
   - dockyards.io
@@ -104,3 +120,21 @@ rules:
   - get
   - list
   - watch
+- apiGroups:
+  - talos.dockyards.io
+  resources:
+  - registryauthconfigs
+  verbs:
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - talos.dockyards.io
+  resources:
+  - registryauthconfigs/status
+  verbs:
+  - get
+  - patch
+  - update
