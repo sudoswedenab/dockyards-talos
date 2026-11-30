@@ -32,7 +32,7 @@ var (
 )
 
 func addKnownTypes(scheme *runtime.Scheme) error {
-	scheme.AddKnownTypes(SchemeGroupVersion, &LinkConfig{}, &LinkConfigList{})
+	scheme.AddKnownTypes(SchemeGroupVersion, &LinkConfig{}, &LinkConfigList{}, &ResolverConfig{}, &ResolverConfigList{})
 	metav1.AddToGroupVersion(scheme, SchemeGroupVersion)
 
 	return nil

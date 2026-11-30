@@ -206,12 +206,22 @@ func main() {
 	}
 
 	err = (&controllers.LinkConfigReconciler{
-		Client:   m.GetClient(),
-		Injector: talosroutes.NewTalosInjector(ctrl.Log.WithName("talos-routes")),
+		Client:    m.GetClient(),
+		APIReader: m.GetAPIReader(),
+		Injector:  talosroutes.NewTalosInjector(ctrl.Log.WithName("talos-routes")),
 	}).SetupWithManager(m)
 	if err != nil {
 		slogr.Error(err, "error creating linkconfig reconciler")
 
+		os.Exit(1)
+	}
+
+	err = (&controllers.ResolverConfigReconciler{
+		Client:    m.GetClient(),
+		APIReader: m.GetAPIReader(),
+	}).SetupWithManager(m)
+	if err != nil {
+		slogr.Error(err, "error creating resolverconfig reconciler")
 		os.Exit(1)
 	}
 

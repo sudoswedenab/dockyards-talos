@@ -2,10 +2,11 @@
 
 `dockyards-talos` is a controller-runtime based component for Talos-related control-plane tasks in Dockyards.
 
-It currently bundles three main areas of functionality:
+It currently bundles four main areas of functionality:
 
 - `Release` reconciliation for Dockyards release metadata (`dockyards.io/v1alpha3`)
 - `LinkConfig` reconciliation for Talos node routes (`talos.dockyards.io/v1alpha3`)
+- `ResolverConfig` reconciliation for cluster-wide Talos DNS settings (`talos.dockyards.io/v1alpha3`)
 - optional Talos discovery gRPC service
 
 ## What This Component Runs
@@ -16,6 +17,7 @@ Primary manager binary:
   - runs the controller manager
   - runs `DockyardsReleaseReconciler`
   - runs `LinkConfigReconciler`
+  - runs `ResolverConfigReconciler`
   - can optionally enable webhook handling
   - can optionally host discovery service in-process (`--enable-discovery-service=true`)
 
@@ -91,6 +93,70 @@ When gateway is not explicitly provided, the controller:
 - reads annotation `k8s.ovn.org/pod-networks`
 - selects the network entry matching the machine internal IP
 - uses `gateway_ip` (or first value in `gateway_ips`) as route gateway
+
+## ResolverConfig Reconciler
+
+Create one namespaced `ResolverConfig` per Dockyards Cluster:
+
+```yaml
+apiVersion: talos.dockyards.io/v1alpha3
+kind: ResolverConfig
+metadata:
+  name: production-dns
+  namespace: org-a
+spec:
+  clusterRef:
+    name: production
+  nameservers:
+  - address: 10.0.0.53
+  - address: "2001:db8::53"
+  searchDomains:
+    domains:
+    - example.com
+    disableDefault: true
+```
+
+The referenced `dockyards.io` Cluster and corresponding CAPI Cluster must exist
+in the same namespace with the same name. `clusterRef` is immutable. The
+controller adds a Cluster owner reference for garbage collection. Multiple
+ResolverConfigs targeting the same cluster are reported as conflicts; neither
+is applied until only one remains.
+
+All non-deleting CAPI Machines with matching `spec.clusterName` are targeted,
+including workers and control-plane nodes. The controller reads Secret
+`<clusterName>-talosconfig` (key `talosconfig`) in the same namespace and connects
+directly to each Machine IP on port `50000`.
+
+Behavior:
+
+- Replaces the singleton Talos `v1alpha1` `ResolverConfig` document using
+  `ApplyConfiguration` with `NO_REBOOT`; no bootstrap changes or node rollouts.
+- Nameservers must be IPv4/IPv6 addresses without ports or zones. Search domains
+  must be lowercase DNS domains without trailing dots.
+- Resolver settings are authoritative, not additive. Removed entries are
+  pruned; empty nameservers restore Talos defaults. Empty search domains restore
+  default behavior unless `disableDefault: true` is set.
+- Migrates deprecated `machine.network.nameservers`, `searchDomains`, and
+  `disableSearchDomain` fields into the resolver document, preserving unrelated
+  machine settings and documents.
+- Refuses writes when active/persistent config differs (staged/temporary changes).
+- Resolver and route controllers share per-Machine Kubernetes Lease locks.
+  External writers (including callers of `pkg/kernelmodules`) must coordinate
+  with the same Lease protocol; staged-config checks are not concurrency control.
+- Respects paused clusters and Machines; unavailable/paused nodes remain pending
+  while healthy nodes are reconciled.
+- Watches configuration, Machines, clusters, and Talos credential Secrets.
+  Retries pending work every 30 seconds and checks for drift every 5 minutes.
+- Reports `status.observedGeneration`, `targetedMachines`, `appliedMachines`,
+  and a `Ready` condition. Ready means Talos accepted the configuration, not that
+  DNS servers are reachable or DNS resolution has been tested.
+- **Deletion retains the last applied DNS configuration** on existing nodes.
+  To restore Talos defaults, apply empty nameservers/search domains and
+  `disableDefault: false`, wait for Ready, then delete the resource.
+
+Install the updated CRDs and RBAC from `config/` before deploying the new manager.
+The implementation and its tests are in `controllers/resolverconfig_controller.go`
+and `internal/resolverconfig`.
 
 ## Release Reconciler
 
