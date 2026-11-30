@@ -225,6 +225,15 @@ func main() {
 		os.Exit(1)
 	}
 
+	err = (&controllers.RegistryMirrorConfigReconciler{
+		Client:    m.GetClient(),
+		APIReader: m.GetAPIReader(),
+	}).SetupWithManager(m)
+	if err != nil {
+		slogr.Error(err, "error creating registry mirror reconciler")
+		os.Exit(1)
+	}
+
 	if enableWebhooks {
 		err = (&webhooks.DockyardsNodePool{}).SetupWebhookWithManager(m)
 		if err != nil {
