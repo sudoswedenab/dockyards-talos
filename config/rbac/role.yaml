@@ -144,3 +144,21 @@ rules:
   - get
   - patch
   - update
+- apiGroups:
+  - talos.dockyards.io
+  resources:
+  - registrymirrorconfigs
+  verbs:
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - talos.dockyards.io
+  resources:
+  - registrymirrorconfigs/status
+  verbs:
+  - get
+  - patch
+  - update

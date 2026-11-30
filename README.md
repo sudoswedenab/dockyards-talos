@@ -2,11 +2,12 @@
 
 `dockyards-talos` is a controller-runtime based component for Talos-related control-plane tasks in Dockyards.
 
-It currently bundles four main areas of functionality:
+It currently bundles five main areas of functionality:
 
 - `Release` reconciliation for Dockyards release metadata (`dockyards.io/v1alpha3`)
 - `LinkConfig` reconciliation for Talos node routes (`talos.dockyards.io/v1alpha3`)
 - `RegistryAuthConfig` reconciliation for per-cluster registry credentials
+- `RegistryMirrorConfig` reconciliation for per-cluster registry mirrors
 - optional Talos discovery gRPC service
 
 ## What This Component Runs
@@ -18,6 +19,7 @@ Primary manager binary:
   - runs `DockyardsReleaseReconciler`
   - runs `LinkConfigReconciler`
   - runs `RegistryAuthConfigReconciler`
+  - runs `RegistryMirrorConfigReconciler`
   - can optionally enable webhook handling
   - can optionally host discovery service in-process (`--enable-discovery-service=true`)
 
@@ -161,7 +163,7 @@ kubectl -n org-a get registryauthconfigs
 kubectl -n org-a describe registryauthconfig production-jcr
 ```
 
-Registry auth and route controllers share per-Dockyards-Node Kubernetes Leases for
+Registry auth, mirror, and route controllers share per-Dockyards-Node Kubernetes Leases for
 read/modify/apply safety across controllers and manager replicas. Operations are
 bounded to 90 seconds inside a 120-second lease. Other Talos configuration writers
 must participate in the same protocol; it cannot protect against uncoordinated
@@ -177,6 +179,57 @@ is no Machine-based lock fallback.
 
 This protocol differs from the previous per-Machine leases. Stop old controller
 replicas before starting Node-locking replicas; mixed versions do not coordinate.
+
+## Registry Mirror Reconciler
+
+`RegistryMirrorConfig` follows the same cluster ownership and targeting model as
+`RegistryAuthConfig`: it configures all non-deleting control-plane and worker
+Machines in the referenced Dockyards Cluster and namespace, including new nodes.
+
+```yaml
+apiVersion: talos.dockyards.io/v1alpha3
+kind: RegistryMirrorConfig
+metadata:
+  name: production-docker
+  namespace: org-a
+spec:
+  clusterRef:
+    name: production
+  registry: docker.io
+  endpoints:
+    - url: https://jcr.corp.example/v2/docker
+      overridePath: true
+    - url: https://backup.corp.example
+  skipFallback: true
+```
+
+- `registry` is the **upstream** hostname with an optional port, or `"*"` for
+  wildcard mirrors. Wildcard and registry-specific resources may coexist.
+- Endpoints are tried in order and must be HTTP(S) URLs. `overridePath` prevents
+  Talos from appending `/v2/`; `skipFallback` disables fallback to the upstream.
+  Both flags default to false.
+- Cluster and registry references are immutable. Endpoints and fallback settings
+  can be updated; duplicate resources targeting the same cluster and registry
+  are rejected by the reconciler.
+- Requires Talos **1.14+**. Applies `RegistryMirrorConfig` machine-config
+  documents with `NO_REBOOT`, preserving auth, other mirrors, and unrelated
+  configuration. Unchanged settings do not trigger an apply.
+- Uses the shared node locks described above and refuses to overwrite temporary
+  or staged Talos configuration. No bootstrap/template mutations or node rollout.
+- Watches Machines, clusters, peer mirror resources, and the cluster Talos Secret.
+  Checks drift every five minutes and retries failures every 30 seconds.
+  Paused clusters/Machines are not modified.
+- Status exposes `Ready`, observed generation, and targeted/applied counts.
+  Ready means all targeted nodes accepted the configuration, not a tested pull.
+- **Deletion retains mirrors on existing nodes**, with no cleanup finalizer.
+  To stop using a mirror, update the configuration before deleting the resource.
+- Authentication is configured separately with `RegistryAuthConfig`, targeting
+  the mirror endpoint hostname. TLS configuration is not managed here.
+
+```sh
+kubectl -n org-a get registrymirrorconfigs
+kubectl -n org-a describe registrymirrorconfig production-docker
+```
 
 ## Release Reconciler
 

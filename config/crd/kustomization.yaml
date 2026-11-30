@@ -17,3 +17,4 @@ kind: Kustomization
 resources:
 - talos.dockyards.io_linkconfigs.yaml
 - talos.dockyards.io_registryauthconfigs.yaml
+- talos.dockyards.io_registrymirrorconfigs.yaml
