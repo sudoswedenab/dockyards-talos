@@ -42,6 +42,7 @@ const (
 )
 
 // +kubebuilder:rbac:groups=talos.dockyards.io,resources=linkconfigs,verbs=get;list;watch
+// +kubebuilder:rbac:groups=dockyards.io,resources=nodes,verbs=get
 // +kubebuilder:rbac:groups=cluster.x-k8s.io,resources=machines,verbs=get;list;watch;patch;update
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
@@ -133,8 +134,16 @@ func (r *LinkConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 
 	managedInterfaces := mergeManagedInterfaces(lastAppliedState, staticRoutes, defaultRoute)
 
+	reader := r.APIReader
+	if reader == nil {
+		reader = r.Client
+	}
+	dockyardsNode, err := extractDockyardsNodeFromMachine(ctx, reader, &machine)
+	if err != nil {
+		return ctrl.Result{RequeueAfter: 30 * time.Second}, err
+	}
 	locker := configlock.Locker{Client: r.Client, Reader: r.APIReader}
-	if err := locker.WithMachine(ctx, &machine, func(ctx context.Context) error {
+	if err := locker.WithNode(ctx, dockyardsNode, func(ctx context.Context) error {
 		return r.Injector.EnsureRoutes(ctx, node, talosConfig, staticRoutes, defaultRoute, managedInterfaces)
 	}); err != nil {
 		return ctrl.Result{RequeueAfter: 30 * time.Second}, fmt.Errorf("ensure routes for machine %s: %w", machine.Name, err)
@@ -168,8 +177,16 @@ func (r *LinkConfigReconciler) reconcileMissingLinkConfig(ctx context.Context, l
 		return ctrl.Result{RequeueAfter: 30 * time.Second}, err
 	}
 
+	reader := r.APIReader
+	if reader == nil {
+		reader = r.Client
+	}
+	dockyardsNode, err := extractDockyardsNodeFromMachine(ctx, reader, machine)
+	if err != nil {
+		return ctrl.Result{RequeueAfter: 30 * time.Second}, err
+	}
 	locker := configlock.Locker{Client: r.Client, Reader: r.APIReader}
-	if err := locker.WithMachine(ctx, machine, func(ctx context.Context) error {
+	if err := locker.WithNode(ctx, dockyardsNode, func(ctx context.Context) error {
 		return r.Injector.EnsureRoutes(ctx, node, talosConfig, nil, nil, managedInterfaces)
 	}); err != nil {
 		return ctrl.Result{RequeueAfter: 30 * time.Second}, fmt.Errorf("ensure route cleanup for machine %s: %w", machine.Name, err)

@@ -40,7 +40,8 @@ same source without requiring an unpublished remote version.
 
 **Callers must serialize the entire read/modify/apply operation with every other
 configuration writer for that node.** The package cannot provide a cross-process
-lock itself. The component's controllers use shared per-Machine Kubernetes Leases.
+lock itself. The component's controllers use shared per-Dockyards-Node Kubernetes
+Leases in the management cluster, owned by the corresponding Dockyards Node.
 External consumers, including `pkg/kernelmodules`, must coordinate with that
 protocol if operating on the same nodes.
 
