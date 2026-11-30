@@ -1,7 +1,8 @@
 # registryauth
 
-Standalone Go module for applying node-wide `RegistryAuthConfig` credentials to
-Talos **1.14+** nodes. No Kubernetes or Cluster API dependencies.
+Internal package for applying node-wide `RegistryAuthConfig` credentials to
+Talos **1.14+** nodes. It is part of the root Go module, not a standalone module
+or a public API for other components.
 
 ```go
 applier := &registryauth.Applier{}
@@ -10,11 +11,6 @@ changed, err := applier.EnsureAuth(ctx, nodeIP, talosconfigBytes,
     registryauth.Credentials{Username: "talos-puller", Password: token},
 )
 ```
-
-Import `github.com/sudoswedenab/dockyards-talos/pkg/registryauth`.
-The module is independently tagged as `pkg/registryauth/vX.Y.Z`. The repository's
-root module uses a local replacement so development and container builds use the
-same source without requiring an unpublished remote version.
 
 ## Contract
 
@@ -46,6 +42,7 @@ External consumers, including `pkg/kernelmodules`, must coordinate with that
 protocol if operating on the same nodes.
 
 ```sh
-go test -race ./...
-go vet ./...
+# Run from the repository root; normal root-module CI also covers this package.
+go test -race ./internal/registryauth
+go vet ./internal/registryauth
 ```

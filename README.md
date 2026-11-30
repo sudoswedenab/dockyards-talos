@@ -271,9 +271,11 @@ Top-level kustomization artifact generation is driven by `hack/kustomization.cue
 configuring and loading caller-selected kernel modules on Talos 1.14+ nodes.
 It has its own dependencies and tests; see its README for usage and publishing.
 
-[`pkg/registryauth`](pkg/registryauth) independently provides idempotent registry
-authentication updates, without Kubernetes dependencies. Its tests run separately
-from root-module tests.
+Registry authentication and mirror helpers live in
+[`internal/registryauth`](internal/registryauth) and
+[`internal/registrymirror`](internal/registrymirror). They are implementation
+details of this component, covered by root-module tests and CI rather than
+separate modules or releases.
 
 ## Development
 

@@ -25,7 +25,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/types/cri"
 	"github.com/siderolabs/talos/pkg/machinery/config/types/meta"
 	configres "github.com/siderolabs/talos/pkg/machinery/resources/config"
-	"github.com/sudoswedenab/dockyards-talos/pkg/registryauth"
+	"github.com/sudoswedenab/dockyards-talos/internal/registryauth"
 )
 
 // Endpoint is one mirror URL, in preference order.

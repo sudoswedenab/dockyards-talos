@@ -1,5 +1,4 @@
 {
   ".": "0.1.4",
-  "pkg/kernelmodules": "0.1.0",
-  "pkg/registryauth": "0.0.0"
+  "pkg/kernelmodules": "0.1.0"
 }

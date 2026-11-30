@@ -11,7 +11,7 @@ import (
 
 	dockyardsv1 "github.com/sudoswedenab/dockyards-backend/api/v1alpha3"
 	talosv1 "github.com/sudoswedenab/dockyards-talos/api/v1alpha3"
-	"github.com/sudoswedenab/dockyards-talos/pkg/registryauth"
+	"github.com/sudoswedenab/dockyards-talos/internal/registryauth"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
