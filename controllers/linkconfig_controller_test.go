@@ -23,6 +23,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	linkconfigv1alpha3 "github.com/sudoswedenab/dockyards-talos/api/v1alpha3"
 	talosroutes "github.com/sudoswedenab/dockyards-talos/internal/routes"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -58,6 +59,9 @@ func TestLinkConfigReconciler_Reconcile_PersistsMachineAnnotation(t *testing.T) 
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
+	if err := coordinationv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
 	if err := clusterv1.AddToScheme(scheme); err != nil {
 		t.Fatalf("add cluster api scheme: %v", err)
 	}
@@ -171,6 +175,9 @@ func TestLinkConfigReconciler_Reconcile_DoesNotPersistAnnotationOnInjectError(t 
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
+	if err := coordinationv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
 	if err := clusterv1.AddToScheme(scheme); err != nil {
 		t.Fatalf("add cluster api scheme: %v", err)
 	}
@@ -252,6 +259,9 @@ func TestLinkConfigReconciler_Reconcile_CleansRoutesWhenLinkConfigMissing(t *tes
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
+	if err := coordinationv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
 	if err := clusterv1.AddToScheme(scheme); err != nil {
 		t.Fatalf("add cluster api scheme: %v", err)
 	}
