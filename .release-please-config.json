@@ -61,17 +61,6 @@
         }
       ]
     },
-    "pkg/registryauth": {
-      "release-type": "go",
-      "component": "pkg/registryauth",
-      "include-component-in-tag": true,
-      "include-v-in-tag": true,
-      "tag-separator": "/",
-      "changelog-path": "CHANGELOG.md",
-      "initial-version": "0.1.0",
-      "bump-minor-pre-major": true,
-      "bump-patch-for-minor-pre-major": true
-    },
     "pkg/kernelmodules": {
       "release-type": "go",
       "component": "pkg/kernelmodules",
