@@ -216,6 +216,15 @@ func main() {
 		os.Exit(1)
 	}
 
+	err = (&controllers.RegistryAuthConfigReconciler{
+		Client:    m.GetClient(),
+		APIReader: m.GetAPIReader(),
+	}).SetupWithManager(m)
+	if err != nil {
+		slogr.Error(err, "error creating registry authentication reconciler")
+		os.Exit(1)
+	}
+
 	if enableWebhooks {
 		err = (&webhooks.DockyardsNodePool{}).SetupWebhookWithManager(m)
 		if err != nil {
