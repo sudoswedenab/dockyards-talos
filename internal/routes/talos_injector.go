@@ -33,8 +33,9 @@ import (
 	talosclient "github.com/siderolabs/talos/pkg/machinery/client"
 	talosclientconfig "github.com/siderolabs/talos/pkg/machinery/client/config"
 	configdoc "github.com/siderolabs/talos/pkg/machinery/config/config"
-	"github.com/siderolabs/talos/pkg/machinery/config/container"
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
+	"github.com/siderolabs/talos/pkg/machinery/config/container"
+	configmeta "github.com/siderolabs/talos/pkg/machinery/config/types/meta"
 	netcfg "github.com/siderolabs/talos/pkg/machinery/config/types/network"
 	"github.com/siderolabs/talos/pkg/machinery/nethelpers"
 	configres "github.com/siderolabs/talos/pkg/machinery/resources/config"
@@ -203,7 +204,7 @@ func desiredRouteConfigsByInterface(managedInterfaces []string, routes []Route) 
 		}
 
 		routeCfg := netcfg.RouteConfig{
-			RouteGateway: netcfg.Addr{Addr: gwAddr},
+			RouteGateway: configmeta.Addr{Addr: gwAddr},
 			RouteMetric:  r.Metric,
 		}
 
@@ -214,7 +215,7 @@ func desiredRouteConfigsByInterface(managedInterfaces []string, routes []Route) 
 				return nil, fmt.Errorf("parse routes[%d].network %q: %w", i, network, err)
 			}
 
-			routeCfg.RouteDestination = netcfg.Prefix{Prefix: prefix}
+			routeCfg.RouteDestination = configmeta.Prefix{Prefix: prefix}
 		}
 
 		out[iface] = append(out[iface], routeCfg)
