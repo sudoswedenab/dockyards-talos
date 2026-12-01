@@ -37,15 +37,6 @@ rules:
 - apiGroups:
   - cluster.x-k8s.io
   resources:
-  - clusters
-  - machines
-  verbs:
-  - get
-  - list
-  - watch
-- apiGroups:
-  - cluster.x-k8s.io
-  resources:
   - machines
   verbs:
   - get

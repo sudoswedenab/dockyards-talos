@@ -103,29 +103,26 @@ When gateway is not explicitly provided, the controller:
 An explicit `machineSelector: {}` selects every non-deleting Node in the namespace,
 including Nodes in different clusters. Configs have no automatic cluster owner.
 
-### Current CAPI dependency and planned Node-based connectivity
+### Dockyards Node connectivity
 
-Both registry reconcilers already use **Dockyards Node labels for selection**
-and Dockyards Nodes as the identity for configuration locks. However, they
-currently depend on **CAPI Machine objects to resolve connectivity**:
+Both registry reconcilers use **Dockyards Nodes directly** for selection,
+connectivity, cluster association, and configuration lock identity. They do not
+read or watch CAPI Machine or Cluster objects:
 
-- Match each selected Node to exactly one non-deleting CAPI Machine in the same
-  namespace whose `spec.infrastructureRef.name` equals the Node's name.
-- Read the first non-empty internal or external IP from the Machine's
-  `status.addresses` and contact its Talos API directly on TCP port 50000.
-- Use the Machine's `spec.clusterName` to resolve the corresponding Dockyards/CAPI
-  Clusters and `<cluster>-talosconfig` Secret in the same namespace.
+- Read the first valid IP from the Node's `status.addresses` list and contact its
+  Talos API directly on TCP port 50000. IPv4 and IPv6 are supported; empty or
+  invalid entries are skipped. Addresses are tried in list order, without
+  reachability-based failover to later entries.
+- Use the Node's `dockyards.io/cluster-name` label to resolve the Dockyards Cluster
+  and `<cluster>-talosconfig` Secret in the **same namespace**.
+- Watch Node updates, including address and label changes, to reconcile again
+  when connectivity information becomes available or changes.
 
-Configuration is applied directly through the Talos API, **not by updating the
-CAPI Machine or its bootstrap configuration**. A selected Node without an
-unambiguous live Machine or usable IP remains pending and is retried.
-
-**Planned:** resolve machine connectivity directly from Dockyards Node objects
-once they expose the required information. Node IPs are expected to be reconciled
-onto those objects; the exact fields are not yet defined here. At that point,
-the registry reconcilers should use the Node's connectivity information instead
-of looking up a CAPI Machine for its address. This is planned work, not currently
-implemented.
+Configuration is applied directly through the Talos API, without modifying the
+Node or bootstrap configuration. Selected Nodes without a valid IP, cluster
+label, Dockyards Cluster, or Talos credentials remain pending and are retried.
+There is no CAPI fallback. Install the Dockyards Node CRD supporting
+`status.addresses` and ensure its producer populates addresses and cluster labels.
 
 ### Registry authentication example
 
@@ -164,7 +161,7 @@ configuration are not managed by this controller.
   Standard `matchExpressions` selectors are also supported.
 - Requires Talos **1.14+** for automatic CRI restarts after auth changes.
 - Targets matching Nodes, including both control planes and workers. New nodes
-  are reconciled once their Machine/IP/Talos API is available.
+  are reconciled once their Node IP, cluster label, and Talos API credentials are available.
 - Watches the credential and Talos API Secrets. Rotate a token by updating the
   credential Secret; there is no CAPI bootstrap/template mutation or node rollout.
 - Accepts exactly one Secret authentication method: `username` + `password`,
@@ -173,7 +170,9 @@ configuration are not managed by this controller.
   conflicting Nodes are not written. Disjoint Nodes continue reconciling.
   URLs are immutable; selectors and Secret references can change.
 - Checks for drift every five minutes and retries failures every 30 seconds.
-  Paused Nodes, clusters and Machines are not modified.
+  Paused Nodes and Dockyards Clusters are not modified
+  (`cluster.x-k8s.io/paused` annotation); deleting Nodes are excluded and deleting
+  Dockyards Clusters are not modified.
 - `Ready`, targeted/applied counts, observed generation, and the attempted
   credential Secret UID/resourceVersion are visible in status. `Ready=True` means
   all currently targeted nodes accepted the config—not a successful login/image
@@ -200,10 +199,10 @@ external writes.
 Leases live in the management cluster, in the Dockyards Node's namespace, and
 are owned by that Node. Their names are `talos-node-config-` followed by the first
 20 bytes of SHA-256 of `<namespace>/<node-name>`, encoded as lowercase hex.
-Controllers resolve the Node using the Machine's namespace and
+Registry reconcilers lock the selected Dockyards Node directly. The route
+controller still resolves its Dockyards Node using the Machine's namespace and
 `spec.infrastructureRef.name`, matching `dockyards-cluster-api`. Missing or
-deleting Dockyards Nodes are retried without writing Talos configuration; there
-is no Machine-based lock fallback.
+deleting Dockyards Nodes are not written; there is no Machine-based lock fallback.
 
 This protocol differs from the previous per-Machine leases. Stop old controller
 replicas before starting Node-locking replicas; mixed versions do not coordinate.
@@ -212,7 +211,7 @@ replicas before starting Node-locking replicas; mixed versions do not coordinate
 
 `RegistryMirrorConfig` uses the same namespace-scoped Dockyards Node selection
 model as `RegistryAuthConfig`, without automatic cluster ownership. It also shares
-the [current CAPI connectivity dependency and planned Node-based resolution](#current-capi-dependency-and-planned-node-based-connectivity)
+the [Dockyards Node connectivity model](#dockyards-node-connectivity)
 described above.
 
 ```yaml
@@ -245,10 +244,10 @@ spec:
   configuration. Unchanged settings do not trigger an apply.
 - Uses the shared node locks described above and refuses to overwrite temporary
   or staged Talos configuration. No bootstrap/template mutations or node rollout.
-- Watches Dockyards Nodes (including label changes), Machines, clusters, peer mirror
+- Watches Dockyards Nodes (including address and label changes), Dockyards Clusters, peer mirror
   resources, and Talos Secrets for all selected clusters.
   Checks drift every five minutes and retries failures every 30 seconds.
-  Paused clusters/Machines are not modified.
+  Paused Nodes and Dockyards Clusters are not modified.
 - Status exposes `Ready`, observed generation, and targeted/applied counts.
   Ready means all targeted nodes accepted the configuration, not a tested pull.
 - **Deletion or deselection retains mirrors on existing nodes**, with no cleanup finalizer.

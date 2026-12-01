@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -100,7 +101,9 @@ func newRegistryFixture(t *testing.T, kind string, selector metav1.LabelSelector
 	t.Helper()
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{
-		corev1.AddToScheme, coordinationv1.AddToScheme, clusterv1.AddToScheme,
+		// Deliberately omit the CAPI scheme: registry reconciliation must work
+		// without CAPI Machines or Clusters being registered or installed.
+		corev1.AddToScheme, coordinationv1.AddToScheme,
 		dockyardsv1.AddToScheme, talosv1.AddToScheme,
 	} {
 		if err := add(scheme); err != nil {
@@ -117,7 +120,6 @@ func newRegistryFixture(t *testing.T, kind string, selector metav1.LabelSelector
 	for _, cluster := range []string{"production", "staging"} {
 		objects = append(objects,
 			&dockyardsv1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: cluster, Namespace: "org-a"}},
-			&clusterv1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: cluster, Namespace: "org-a"}},
 			&corev1.Secret{
 				ObjectMeta: metav1.ObjectMeta{Name: cluster + "-talosconfig", Namespace: "org-a"},
 				Data:       map[string][]byte{"talosconfig": []byte(cluster + "-credentials")},
@@ -135,16 +137,19 @@ func newRegistryFixture(t *testing.T, kind string, selector metav1.LabelSelector
 		if i == 3 {
 			namespace = "org-b"
 		}
-		machine := authMachine(name, namespace, cluster, []string{"10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"}[i])
-		if i == 0 {
-			machine.Labels = map[string]string{clusterv1.MachineControlPlaneLabel: ""}
+		node := &dockyardsv1.Node{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: name + "-infra", Namespace: namespace, UID: types.UID(name + "-node-uid"),
+				Labels: map[string]string{testClusterLabel: cluster, testPoolLabel: pool},
+			},
+			Status: dockyardsv1.NodeStatus{Addresses: []string{
+				[]string{"10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"}[i],
+			}},
 		}
-		node := testDockyardsNodeForMachine(machine)
-		node.Labels = map[string]string{testClusterLabel: cluster, testPoolLabel: pool}
-		objects = append(objects, machine, node)
+		objects = append(objects, node)
 	}
 	c := fake.NewClientBuilder().WithScheme(scheme).
-		WithStatusSubresource(&talosv1.RegistryAuthConfig{}, &talosv1.RegistryMirrorConfig{}, &clusterv1.Machine{}).
+		WithStatusSubresource(&talosv1.RegistryAuthConfig{}, &talosv1.RegistryMirrorConfig{}, &dockyardsv1.Node{}).
 		WithObjects(objects...).Build()
 	applier := &fakeRegistryApplier{}
 	f := &registryFixture{
@@ -283,12 +288,12 @@ func TestRegistrySelectionAndClusterCredentials(t *testing.T) {
 						t.Fatal("mirror settings not forwarded")
 					}
 				}
-				var machine clusterv1.Machine
-				if err := f.Get(t.Context(), client.ObjectKey{Namespace: "org-a", Name: "worker"}, &machine); err != nil {
+				var node dockyardsv1.Node
+				if err := f.Get(t.Context(), client.ObjectKey{Namespace: "org-a", Name: "worker-infra"}, &node); err != nil {
 					t.Fatal(err)
 				}
-				if len(machine.Annotations) != 0 || machine.Spec.Bootstrap.ConfigRef.Name != "" {
-					t.Fatal("controller mutated Machine bootstrap")
+				if len(node.Annotations) != 0 || !reflect.DeepEqual(node.Status.Addresses, []string{"10.0.0.2"}) {
+					t.Fatal("controller mutated Node metadata or addresses")
 				}
 			})
 		}
@@ -340,55 +345,37 @@ func TestRegistryOverlappingSelectors(t *testing.T) {
 func TestRegistryDependencyFailuresAndRecovery(t *testing.T) {
 	for _, kind := range []string{"auth", "mirror"} {
 		for _, name := range []string{
-			"apply error", "missing machine", "ambiguous machine", "missing IP", "paused machine",
-			"paused node", "paused dockyards cluster", "paused capi cluster", "deleting cluster",
-			"missing cluster", "missing capi cluster", "missing talosconfig", "empty talosconfig",
-			"deleting node", "deleting machine",
+			"apply error", "missing IP", "invalid IP", "missing cluster label",
+			"paused node", "paused dockyards cluster", "deleting cluster",
+			"missing cluster", "missing talosconfig", "empty talosconfig",
+			"deleting node",
 		} {
 			t.Run(kind+"/"+name, func(t *testing.T) {
 				f := newRegistryFixture(t, kind, metav1.LabelSelector{})
-				workerKey := metav1.ObjectMeta{Name: "worker", Namespace: "org-a"}
-				machine := &clusterv1.Machine{ObjectMeta: workerKey}
 				node := &dockyardsv1.Node{ObjectMeta: metav1.ObjectMeta{Name: "worker-infra", Namespace: "org-a"}}
 				dockCluster := &dockyardsv1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "production", Namespace: "org-a"}}
-				capiCluster := &clusterv1.Cluster{ObjectMeta: dockCluster.ObjectMeta}
 				secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "production-talosconfig", Namespace: "org-a"}}
 				targeted, applied := int32(3), int32(2)
 				switch name {
 				case "apply error":
 					f.applier.failAddress = "10.0.0.2"
-				case "missing machine":
-					if err := f.Delete(t.Context(), machine); err != nil {
+				case "missing IP", "invalid IP":
+					if err := f.Get(t.Context(), client.ObjectKeyFromObject(node), node); err != nil {
 						t.Fatal(err)
 					}
-				case "deleting machine":
-					f.mutate(t, machine, func() { machine.Finalizers = []string{"test"} })
-					if err := f.Delete(t.Context(), machine); err != nil {
+					node.Status.Addresses = nil
+					if name == "invalid IP" {
+						node.Status.Addresses = []string{"", "not-an-ip", "https://10.0.0.2", "10.0.0.2:50000"}
+					}
+					if err := f.Status().Update(t.Context(), node); err != nil {
 						t.Fatal(err)
 					}
-				case "ambiguous machine":
-					other := authMachine("other", "org-a", "production", "10.0.0.5")
-					other.Spec.InfrastructureRef.Name = node.Name
-					if err := f.Create(t.Context(), other); err != nil {
-						t.Fatal(err)
-					}
-				case "missing IP":
-					if err := f.Get(t.Context(), client.ObjectKeyFromObject(machine), machine); err != nil {
-						t.Fatal(err)
-					}
-					machine.Status.Addresses = nil
-					if err := f.Status().Update(t.Context(), machine); err != nil {
-						t.Fatal(err)
-					}
-				case "paused machine":
-					f.mutate(t, machine, func() { machine.Annotations = map[string]string{clusterv1.PausedAnnotation: ""} })
+				case "missing cluster label":
+					f.mutate(t, node, func() { delete(node.Labels, dockyardsv1.LabelClusterName) })
 				case "paused node":
 					f.mutate(t, node, func() { node.Annotations = map[string]string{clusterv1.PausedAnnotation: ""} })
 				case "paused dockyards cluster":
 					f.mutate(t, dockCluster, func() { dockCluster.Annotations = map[string]string{clusterv1.PausedAnnotation: ""} })
-					applied = 1
-				case "paused capi cluster":
-					f.mutate(t, capiCluster, func() { capiCluster.Spec.Paused = new(true) })
 					applied = 1
 				case "deleting cluster":
 					f.mutate(t, dockCluster, func() { dockCluster.Finalizers = []string{"test"} })
@@ -398,11 +385,6 @@ func TestRegistryDependencyFailuresAndRecovery(t *testing.T) {
 					applied = 1
 				case "missing cluster":
 					if err := f.Delete(t.Context(), dockCluster); err != nil {
-						t.Fatal(err)
-					}
-					applied = 1
-				case "missing capi cluster":
-					if err := f.Delete(t.Context(), capiCluster); err != nil {
 						t.Fatal(err)
 					}
 					applied = 1
@@ -438,6 +420,13 @@ func TestRegistryDependencyFailuresAndRecovery(t *testing.T) {
 					f.applier.failAddress = ""
 					f.run(t, 3, 3, "Applied")
 				}
+				if name == "missing IP" || name == "invalid IP" {
+					node.Status.Addresses = []string{"10.0.0.2"}
+					if err := f.Status().Update(t.Context(), node); err != nil {
+						t.Fatal(err)
+					}
+					f.run(t, 3, 3, "Applied")
+				}
 			})
 		}
 	}
@@ -449,20 +438,22 @@ func TestRegistryRelabelingAndNewNodes(t *testing.T) {
 			f := newRegistryFixture(t, kind, clusterSelector("production"))
 			f.run(t, 2, 2, "Applied")
 			node := &dockyardsv1.Node{ObjectMeta: metav1.ObjectMeta{Name: "worker-infra", Namespace: "org-a"}}
-			f.mutate(t, node, func() { node.Labels[testClusterLabel] = "other" })
+			f.mutate(t, node, func() { node.Labels[testClusterLabel] = "staging" })
 			f.applier.calls = nil
 			f.run(t, 1, 1, "Applied")
 			if len(f.applier.calls) != 1 || f.applier.calls[0].address != "10.0.0.1" {
 				t.Fatal("deselected node was modified")
 			}
-			machine := authMachine("new-worker", "org-a", "production", "10.0.0.5")
-			newNode := testDockyardsNodeForMachine(machine)
-			newNode.Labels = map[string]string{testClusterLabel: "production"}
+			newNode := &dockyardsv1.Node{ObjectMeta: metav1.ObjectMeta{
+				Name: "new-worker", Namespace: "org-a", UID: "new-worker-uid",
+				Labels: map[string]string{testClusterLabel: "production"},
+			}}
 			if err := f.Create(t.Context(), newNode); err != nil {
 				t.Fatal(err)
 			}
 			f.run(t, 2, 1, "ApplicationPending")
-			if err := f.Create(t.Context(), machine); err != nil {
+			newNode.Status.Addresses = []string{"10.0.0.5"}
+			if err := f.Status().Update(t.Context(), newNode); err != nil {
 				t.Fatal(err)
 			}
 			f.run(t, 2, 2, "Applied")
@@ -482,6 +473,47 @@ func TestRegistryRelabelingAndNewNodes(t *testing.T) {
 	}
 }
 
+func TestRegistryNodeAddresses(t *testing.T) {
+	for _, kind := range []string{"auth", "mirror"} {
+		for _, tc := range []struct {
+			name      string
+			addresses []string
+			want      string
+		}{
+			{name: "IPv4", addresses: []string{"10.0.0.20"}, want: "10.0.0.20"},
+			{name: "IPv6", addresses: []string{"2001:db8::20"}, want: "2001:db8::20"},
+			{name: "skip invalid", addresses: []string{"", "not-an-ip", "10.0.0.20"}, want: "10.0.0.20"},
+			{name: "first valid", addresses: []string{"2001:db8::20", "10.0.0.20"}, want: "2001:db8::20"},
+		} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				f := newRegistryFixture(t, kind, metav1.LabelSelector{MatchLabels: map[string]string{testPoolLabel: "controlplane"}})
+				node := &dockyardsv1.Node{}
+				if err := f.Get(t.Context(), client.ObjectKey{Namespace: "org-a", Name: "controlplane-infra"}, node); err != nil {
+					t.Fatal(err)
+				}
+				node.Status.Addresses = tc.addresses
+				if err := f.Status().Update(t.Context(), node); err != nil {
+					t.Fatal(err)
+				}
+				f.run(t, 1, 1, "Applied")
+				if len(f.applier.calls) != 1 || f.applier.calls[0].address != tc.want {
+					t.Fatalf("did not use the first valid Node IP: %+v", f.applier.calls)
+				}
+				// A later status update must change the address used on retry.
+				node.Status.Addresses = []string{"10.0.0.21"}
+				if err := f.Status().Update(t.Context(), node); err != nil {
+					t.Fatal(err)
+				}
+				f.applier.calls = nil
+				f.run(t, 1, 1, "Applied")
+				if len(f.applier.calls) != 1 || f.applier.calls[0].address != "10.0.0.21" {
+					t.Fatal("used a stale Node address")
+				}
+			})
+		}
+	}
+}
+
 func TestRegistryEventsAndDeletion(t *testing.T) {
 	for _, kind := range []string{"auth", "mirror"} {
 		t.Run(kind, func(t *testing.T) {
@@ -490,8 +522,6 @@ func TestRegistryEventsAndDeletion(t *testing.T) {
 				&dockyardsv1.Node{ObjectMeta: metav1.ObjectMeta{Name: "relabelled", Namespace: "org-a"}},
 				&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "credentials", Namespace: "org-a"}},
 				&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "staging-talosconfig", Namespace: "org-a"}},
-				authMachine("new", "org-a", "staging", ""),
-				&clusterv1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "staging", Namespace: "org-a"}},
 				&dockyardsv1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "staging", Namespace: "org-a"}},
 				newRegistryConfig(kind, "peer", "org-a", "oci://docker.io", clusterSelector("other")),
 			} {
