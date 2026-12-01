@@ -29,11 +29,8 @@ spec:
   scope: Namespaced
   versions:
   - additionalPrinterColumns:
-    - jsonPath: .spec.clusterRef.name
-      name: Cluster
-      type: string
-    - jsonPath: .spec.registry
-      name: Registry
+    - jsonPath: .spec.url
+      name: URL
       type: string
     - jsonPath: .status.conditions[?(@.type=='Ready')].status
       name: Ready
@@ -47,13 +44,12 @@ spec:
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
-    name: v1alpha3
+    name: v1alpha1
     schema:
       openAPIV3Schema:
         description: |-
-          RegistryAuthConfig distributes credentials to all non-deleting Machines of one
-          cluster. Deletion retains credentials on existing nodes; it does not revoke
-          tokens. This avoids blocking cluster deletion on unreachable Talos APIs.
+          RegistryAuthConfig distributes credentials to selected Dockyards Nodes.
+          Deletion or deselection retains credentials on existing nodes.
         properties:
           apiVersion:
             description: |-
@@ -73,52 +69,83 @@ spec:
           metadata:
             type: object
           spec:
-            description: RegistryAuthConfigSpec configures node-wide registry access
-              for one Dockyards cluster.
+            description: RegistryAuthConfigSpec configures registry access on selected
+              Dockyards Nodes.
             properties:
-              clusterRef:
+              machineSelector:
                 description: |-
-                  ClusterRef identifies the owning dockyards.io Cluster in this namespace.
-                  The corresponding CAPI Cluster must have the same name.
+                  MachineSelector matches Dockyards Node labels in this namespace, not CAPI
+                  Machine labels. An empty selector matches all Nodes in the namespace.
+                properties:
+                  matchExpressions:
+                    description: matchExpressions is a list of label selector requirements.
+                      The requirements are ANDed.
+                    items:
+                      description: |-
+                        A label selector requirement is a selector that contains values, a key, and an operator that
+                        relates the key and values.
+                      properties:
+                        key:
+                          description: key is the label key that the selector applies
+                            to.
+                          type: string
+                        operator:
+                          description: |-
+                            operator represents a key's relationship to a set of values.
+                            Valid operators are In, NotIn, Exists and DoesNotExist.
+                          type: string
+                        values:
+                          description: |-
+                            values is an array of string values. If the operator is In or NotIn,
+                            the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                            the values array must be empty. This array is replaced during a strategic
+                            merge patch.
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                      required:
+                      - key
+                      - operator
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  matchLabels:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                      map is equivalent to an element of matchExpressions, whose key field is "key", the
+                      operator is "In", and the values array contains only "value". The requirements are ANDed.
+                    type: object
+                type: object
+                x-kubernetes-map-type: atomic
+              secretRef:
+                description: |-
+                  SecretRef identifies a same-namespace Secret with username/password,
+                  auth (base64 username:password), or identityToken keys. Use exactly one method.
                 properties:
                   name:
-                    description: Name of the referenced object.
                     maxLength: 253
                     minLength: 1
                     type: string
                 required:
                 - name
                 type: object
-                x-kubernetes-validations:
-                - message: clusterRef is immutable
-                  rule: self == oldSelf
-              credentialsSecretRef:
+              url:
                 description: |-
-                  CredentialsSecretRef identifies a same-namespace Secret with username/password,
-                  auth (base64 username:password), or identityToken keys. Specify exactly one method.
-                properties:
-                  name:
-                    description: Name of the referenced object.
-                    maxLength: 253
-                    minLength: 1
-                    type: string
-                required:
-                - name
-                type: object
-              registry:
-                description: |-
-                  Registry is the endpoint hostname, optionally including a port, without a scheme or path.
-                  For mirrored pulls this is the mirror endpoint, not the upstream registry.
-                maxLength: 253
-                minLength: 1
+                  URL is an OCI registry URL, with an optional port but no repository path.
+                  For mirrored pulls, specify the mirror endpoint, not the upstream registry.
+                maxLength: 512
+                pattern: ^oci://[^/?#@]+$
                 type: string
                 x-kubernetes-validations:
-                - message: registry is immutable
+                - message: url is immutable
                   rule: self == oldSelf
             required:
-            - clusterRef
-            - credentialsSecretRef
-            - registry
+            - machineSelector
+            - secretRef
+            - url
             type: object
           status:
             description: RegistryAuthConfigStatus describes the most recent reconciliation.
@@ -127,9 +154,8 @@ spec:
                 format: int32
                 type: integer
               conditions:
-                description: |-
-                  Conditions includes Ready. Applied means Talos accepted configuration, not
-                  that registry authentication or an image pull has been tested.
+                description: Ready means Talos accepted configuration, not a tested
+                  login or image pull.
                 items:
                   description: "Condition contains details for one aspect of the current
                     state of this API Resource.\n---\nThis struct is intended for
@@ -208,8 +234,8 @@ spec:
                 type: string
               credentialsSecretUID:
                 description: |-
-                  CredentialsSecretUID and CredentialsSecretResourceVersion identify the input
-                  most recently attempted, not necessarily successfully applied to every node.
+                  CredentialsSecretUID and CredentialsSecretResourceVersion identify the
+                  input most recently attempted, not necessarily applied to every node.
                 type: string
               observedGeneration:
                 format: int64

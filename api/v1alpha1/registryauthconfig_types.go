@@ -1,59 +1,54 @@
 // Copyright 2026 Sudo Sweden AB
 // SPDX-License-Identifier: Apache-2.0
 
-package v1alpha3
+package v1alpha1
 
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 // RegistryAuthLocalReference refers to an object in the resource's namespace.
 type RegistryAuthLocalReference struct {
-	// Name of the referenced object.
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=253
 	Name string `json:"name"`
 }
 
-// RegistryAuthConfigSpec configures node-wide registry access for one Dockyards cluster.
+// RegistryAuthConfigSpec configures registry access on selected Dockyards Nodes.
 type RegistryAuthConfigSpec struct {
-	// ClusterRef identifies the owning dockyards.io Cluster in this namespace.
-	// The corresponding CAPI Cluster must have the same name.
-	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="clusterRef is immutable"
-	ClusterRef RegistryAuthLocalReference `json:"clusterRef"`
-	// Registry is the endpoint hostname, optionally including a port, without a scheme or path.
-	// For mirrored pulls this is the mirror endpoint, not the upstream registry.
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=253
-	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="registry is immutable"
-	Registry string `json:"registry"`
-	// CredentialsSecretRef identifies a same-namespace Secret with username/password,
-	// auth (base64 username:password), or identityToken keys. Specify exactly one method.
-	CredentialsSecretRef RegistryAuthLocalReference `json:"credentialsSecretRef"`
+	// MachineSelector matches Dockyards Node labels in this namespace, not CAPI
+	// Machine labels. An empty selector matches all Nodes in the namespace.
+	MachineSelector metav1.LabelSelector `json:"machineSelector"`
+	// URL is an OCI registry URL, with an optional port but no repository path.
+	// For mirrored pulls, specify the mirror endpoint, not the upstream registry.
+	// +kubebuilder:validation:MaxLength=512
+	// +kubebuilder:validation:Pattern=`^oci://[^/?#@]+$`
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="url is immutable"
+	URL string `json:"url"`
+	// SecretRef identifies a same-namespace Secret with username/password,
+	// auth (base64 username:password), or identityToken keys. Use exactly one method.
+	SecretRef RegistryAuthLocalReference `json:"secretRef"`
 }
 
 // RegistryAuthConfigStatus describes the most recent reconciliation.
 type RegistryAuthConfigStatus struct {
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
-	// CredentialsSecretUID and CredentialsSecretResourceVersion identify the input
-	// most recently attempted, not necessarily successfully applied to every node.
+	// CredentialsSecretUID and CredentialsSecretResourceVersion identify the
+	// input most recently attempted, not necessarily applied to every node.
 	CredentialsSecretUID             string `json:"credentialsSecretUID,omitempty"`
 	CredentialsSecretResourceVersion string `json:"credentialsSecretResourceVersion,omitempty"`
 	TargetedMachines                 int32  `json:"targetedMachines"`
 	AppliedMachines                  int32  `json:"appliedMachines"`
-	// Conditions includes Ready. Applied means Talos accepted configuration, not
-	// that registry authentication or an image pull has been tested.
+	// Ready means Talos accepted configuration, not a tested login or image pull.
 	// +listType=map
 	// +listMapKey=type
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
-// RegistryAuthConfig distributes credentials to all non-deleting Machines of one
-// cluster. Deletion retains credentials on existing nodes; it does not revoke
-// tokens. This avoids blocking cluster deletion on unreachable Talos APIs.
+// RegistryAuthConfig distributes credentials to selected Dockyards Nodes.
+// Deletion or deselection retains credentials on existing nodes.
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Namespaced
-// +kubebuilder:printcolumn:name="Cluster",type=string,JSONPath=".spec.clusterRef.name"
-// +kubebuilder:printcolumn:name="Registry",type=string,JSONPath=".spec.registry"
+// +kubebuilder:printcolumn:name="URL",type=string,JSONPath=".spec.url"
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=".status.conditions[?(@.type=='Ready')].status"
 // +kubebuilder:printcolumn:name="Applied",type=integer,JSONPath=".status.appliedMachines"
 // +kubebuilder:printcolumn:name="Targeted",type=integer,JSONPath=".status.targetedMachines"

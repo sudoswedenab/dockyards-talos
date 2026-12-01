@@ -1,17 +1,9 @@
 // Copyright 2026 Sudo Sweden AB
 // SPDX-License-Identifier: Apache-2.0
 
-package v1alpha3
+package v1alpha1
 
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
-// RegistryMirrorLocalReference refers to an object in the resource's namespace.
-type RegistryMirrorLocalReference struct {
-	// Name of the referenced object.
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=253
-	Name string `json:"name"`
-}
 
 // RegistryMirrorEndpoint configures one mirror, in preference order.
 type RegistryMirrorEndpoint struct {
@@ -20,22 +12,21 @@ type RegistryMirrorEndpoint struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:Pattern=`^https?://`
 	URL string `json:"url"`
-	// OverridePath uses the URL path as supplied without adding a /v2/ suffix.
+	// OverridePath uses the URL path without appending /v2/.
 	OverridePath bool `json:"overridePath,omitempty"`
 }
 
-// RegistryMirrorConfigSpec configures node-wide registry mirrors for one cluster.
+// RegistryMirrorConfigSpec configures mirrors on selected Dockyards Nodes.
 type RegistryMirrorConfigSpec struct {
-	// ClusterRef identifies the owning dockyards.io Cluster in this namespace.
-	// The corresponding CAPI Cluster must have the same name.
-	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="clusterRef is immutable"
-	ClusterRef RegistryMirrorLocalReference `json:"clusterRef"`
-	// Registry is the upstream hostname, optionally including a port, without a
-	// scheme or path. The special name "*" supplies mirrors for all registries.
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=253
-	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="registry is immutable"
-	Registry string `json:"registry"`
+	// MachineSelector matches Dockyards Node labels in this namespace.
+	// An empty selector matches all Nodes, across clusters.
+	MachineSelector metav1.LabelSelector `json:"machineSelector"`
+	// URL identifies the upstream registry, not the mirror endpoint.
+	// Use oci://* for a wildcard mirror.
+	// +kubebuilder:validation:MaxLength=512
+	// +kubebuilder:validation:Pattern=`^oci://[^/?#@]+$`
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="url is immutable"
+	URL string `json:"url"`
 	// Endpoints are tried in order.
 	// +kubebuilder:validation:MinItems=1
 	// +listType=atomic
@@ -49,21 +40,18 @@ type RegistryMirrorConfigStatus struct {
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	TargetedMachines   int32 `json:"targetedMachines"`
 	AppliedMachines    int32 `json:"appliedMachines"`
-	// Conditions includes Ready. Applied means Talos accepted the configuration,
-	// not that a registry connection or image pull has been tested.
+	// Ready means Talos accepted configuration, not a tested image pull.
 	// +listType=map
 	// +listMapKey=type
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
-// RegistryMirrorConfig distributes mirrors to all non-deleting Machines of one
-// cluster. Deletion retains mirror configuration on existing nodes, avoiding
-// blocked cluster deletion when Talos APIs are unreachable.
+// RegistryMirrorConfig distributes mirrors to selected Dockyards Nodes.
+// Deletion or deselection retains mirror configuration on existing nodes.
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Namespaced
-// +kubebuilder:printcolumn:name="Cluster",type=string,JSONPath=".spec.clusterRef.name"
-// +kubebuilder:printcolumn:name="Registry",type=string,JSONPath=".spec.registry"
+// +kubebuilder:printcolumn:name="URL",type=string,JSONPath=".spec.url"
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=".status.conditions[?(@.type=='Ready')].status"
 // +kubebuilder:printcolumn:name="Applied",type=integer,JSONPath=".status.appliedMachines"
 // +kubebuilder:printcolumn:name="Targeted",type=integer,JSONPath=".status.targetedMachines"

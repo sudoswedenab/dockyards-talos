@@ -23,6 +23,21 @@ func testDockyardsNodeForMachine(machine *clusterv1.Machine) *dockyardsv1.Node {
 	}}
 }
 
+func authMachine(name, namespace, cluster, address string) *clusterv1.Machine {
+	return &clusterv1.Machine{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+		Spec: clusterv1.MachineSpec{
+			ClusterName: cluster,
+			InfrastructureRef: clusterv1.ContractVersionedObjectReference{
+				Name: name + "-infra",
+			},
+		},
+		Status: clusterv1.MachineStatus{Addresses: clusterv1.MachineAddresses{
+			{Type: clusterv1.MachineInternalIP, Address: address},
+		}},
+	}
+}
+
 func TestExtractDockyardsNodeFromMachine(t *testing.T) {
 	for _, name := range []string{"found", "missing", "no infrastructure reference", "wrong namespace", "deleting"} {
 		t.Run(name, func(t *testing.T) {
