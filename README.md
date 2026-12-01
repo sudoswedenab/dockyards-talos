@@ -6,8 +6,8 @@ It currently bundles five main areas of functionality:
 
 - `Release` reconciliation for Dockyards release metadata (`dockyards.io/v1alpha3`)
 - `LinkConfig` reconciliation for Talos node routes (`talos.dockyards.io/v1alpha3`)
-- `RegistryAuthConfig` reconciliation for per-cluster registry credentials
-- `RegistryMirrorConfig` reconciliation for per-cluster registry mirrors
+- `RegistryAuthConfig` reconciliation for registry credentials on label-selected Nodes
+- `RegistryMirrorConfig` reconciliation for registry mirrors on label-selected Nodes
 - optional Talos discovery gRPC service
 
 ## What This Component Runs
@@ -98,11 +98,36 @@ When gateway is not explicitly provided, the controller:
 
 ## Registry Authentication Reconciler
 
-`RegistryAuthConfig` is a namespaced, cluster-specific resource. Its `clusterRef`
-names a **Dockyards** `dockyards.io` Cluster in the same namespace, whose CAPI
-Cluster and `<cluster>-talosconfig` Secret have the same name/prefix.
-The controller adds a controller owner reference to the Dockyards Cluster so
-Kubernetes garbage-collects the resource with the cluster.
+`RegistryAuthConfig` is a namespaced `talos.dockyards.io/v1alpha1` resource.
+`machineSelector` selects **Dockyards Nodes**, not CAPI Machines, using their labels.
+An explicit `machineSelector: {}` selects every non-deleting Node in the namespace,
+including Nodes in different clusters. Configs have no automatic cluster owner.
+
+### Current CAPI dependency and planned Node-based connectivity
+
+Both registry reconcilers already use **Dockyards Node labels for selection**
+and Dockyards Nodes as the identity for configuration locks. However, they
+currently depend on **CAPI Machine objects to resolve connectivity**:
+
+- Match each selected Node to exactly one non-deleting CAPI Machine in the same
+  namespace whose `spec.infrastructureRef.name` equals the Node's name.
+- Read the first non-empty internal or external IP from the Machine's
+  `status.addresses` and contact its Talos API directly on TCP port 50000.
+- Use the Machine's `spec.clusterName` to resolve the corresponding Dockyards/CAPI
+  Clusters and `<cluster>-talosconfig` Secret in the same namespace.
+
+Configuration is applied directly through the Talos API, **not by updating the
+CAPI Machine or its bootstrap configuration**. A selected Node without an
+unambiguous live Machine or usable IP remains pending and is retried.
+
+**Planned:** resolve machine connectivity directly from Dockyards Node objects
+once they expose the required information. Node IPs are expected to be reconciled
+onto those objects; the exact fields are not yet defined here. At that point,
+the registry reconcilers should use the Node's connectivity information instead
+of looking up a CAPI Machine for its address. This is planned work, not currently
+implemented.
+
+### Registry authentication example
 
 ```yaml
 apiVersion: v1
@@ -115,43 +140,46 @@ stringData:
   username: talos-puller
   password: "<JCR access token>"
 ---
-apiVersion: talos.dockyards.io/v1alpha3
+apiVersion: talos.dockyards.io/v1alpha1
 kind: RegistryAuthConfig
 metadata:
   name: production-jcr
   namespace: org-a
 spec:
-  clusterRef:
-    name: production
-  registry: jcr.corp.example
-  credentialsSecretRef:
+  machineSelector:
+    matchLabels:
+      dockyards.io/cluster-name: production
+  url: oci://jcr.corp.example
+  secretRef:
     name: corporate-jcr
 ```
 
-The registry is the **endpoint hostname**, including a nonstandard port, without
-a URL scheme or repository path. With `RegistryMirrorConfig`, use the JCR mirror
-hostname here, not the upstream `docker.io` name. Mirror and registry TLS
+The URL uses the **oci:// scheme and endpoint hostname**, optionally including
+a port, without a repository path, credentials, query, or fragment. With
+`RegistryMirrorConfig`, use the JCR mirror hostname here, not the upstream
+`docker.io` name. The scheme is stripped before writing Talos documents. Mirror and registry TLS
 configuration are not managed by this controller.
 
+- To select a node pool, use `matchLabels: {dockyards.io/node-pool-name: my-pool}`.
+  Standard `matchExpressions` selectors are also supported.
 - Requires Talos **1.14+** for automatic CRI restarts after auth changes.
-- Targets all non-deleting CAPI Machines in the referenced cluster and namespace,
-  including both control planes and workers. New nodes are reconciled once their
-  IP/Talos API is available.
+- Targets matching Nodes, including both control planes and workers. New nodes
+  are reconciled once their Machine/IP/Talos API is available.
 - Watches the credential and Talos API Secrets. Rotate a token by updating the
   credential Secret; there is no CAPI bootstrap/template mutation or node rollout.
 - Accepts exactly one Secret authentication method: `username` + `password`,
   `auth` (base64 `username:password`), or `identityToken`.
-- Rejects conflicting auth resources for the same cluster and registry.
-  Cluster and registry references are immutable; create a new resource to change
-  targets. Credential Secret references can change.
+- Overlapping selectors for the same registry conflict on the shared Nodes;
+  conflicting Nodes are not written. Disjoint Nodes continue reconciling.
+  URLs are immutable; selectors and Secret references can change.
 - Checks for drift every five minutes and retries failures every 30 seconds.
-  Paused clusters/Machines are not modified.
+  Paused Nodes, clusters and Machines are not modified.
 - `Ready`, targeted/applied counts, observed generation, and the attempted
   credential Secret UID/resourceVersion are visible in status. `Ready=True` means
   all currently targeted nodes accepted the config—not a successful login/image
   pull or verification that CRI's asynchronous restart has completed.
 - No credentials or raw Talos errors are stored in status, annotations, or logs.
-- **Deletion retains credentials on existing nodes.** There is no cleanup
+- **Deletion or deselection retains credentials on existing nodes.** There is no cleanup
   finalizer, avoiding blocked cluster deletion when nodes are unreachable.
   Revoke tokens at JCR when access must be removed.
 - Does not issue/renew tokens or solve bootstrap access to private registries.
@@ -182,20 +210,22 @@ replicas before starting Node-locking replicas; mixed versions do not coordinate
 
 ## Registry Mirror Reconciler
 
-`RegistryMirrorConfig` follows the same cluster ownership and targeting model as
-`RegistryAuthConfig`: it configures all non-deleting control-plane and worker
-Machines in the referenced Dockyards Cluster and namespace, including new nodes.
+`RegistryMirrorConfig` uses the same namespace-scoped Dockyards Node selection
+model as `RegistryAuthConfig`, without automatic cluster ownership. It also shares
+the [current CAPI connectivity dependency and planned Node-based resolution](#current-capi-dependency-and-planned-node-based-connectivity)
+described above.
 
 ```yaml
-apiVersion: talos.dockyards.io/v1alpha3
+apiVersion: talos.dockyards.io/v1alpha1
 kind: RegistryMirrorConfig
 metadata:
   name: production-docker
   namespace: org-a
 spec:
-  clusterRef:
-    name: production
-  registry: docker.io
+  machineSelector:
+    matchLabels:
+      dockyards.io/cluster-name: production
+  url: oci://docker.io
   endpoints:
     - url: https://jcr.corp.example/v2/docker
       overridePath: true
@@ -203,28 +233,28 @@ spec:
   skipFallback: true
 ```
 
-- `registry` is the **upstream** hostname with an optional port, or `"*"` for
+- `url` identifies the **upstream** OCI registry, optionally with a port, or `oci://*` for
   wildcard mirrors. Wildcard and registry-specific resources may coexist.
 - Endpoints are tried in order and must be HTTP(S) URLs. `overridePath` prevents
   Talos from appending `/v2/`; `skipFallback` disables fallback to the upstream.
   Both flags default to false.
-- Cluster and registry references are immutable. Endpoints and fallback settings
-  can be updated; duplicate resources targeting the same cluster and registry
-  are rejected by the reconciler.
+- URLs are immutable. Selectors, endpoints and fallback settings can be updated.
+  Overlapping selectors for the same upstream conflict on shared Nodes only.
 - Requires Talos **1.14+**. Applies `RegistryMirrorConfig` machine-config
   documents with `NO_REBOOT`, preserving auth, other mirrors, and unrelated
   configuration. Unchanged settings do not trigger an apply.
 - Uses the shared node locks described above and refuses to overwrite temporary
   or staged Talos configuration. No bootstrap/template mutations or node rollout.
-- Watches Machines, clusters, peer mirror resources, and the cluster Talos Secret.
+- Watches Dockyards Nodes (including label changes), Machines, clusters, peer mirror
+  resources, and Talos Secrets for all selected clusters.
   Checks drift every five minutes and retries failures every 30 seconds.
   Paused clusters/Machines are not modified.
 - Status exposes `Ready`, observed generation, and targeted/applied counts.
   Ready means all targeted nodes accepted the configuration, not a tested pull.
-- **Deletion retains mirrors on existing nodes**, with no cleanup finalizer.
+- **Deletion or deselection retains mirrors on existing nodes**, with no cleanup finalizer.
   To stop using a mirror, update the configuration before deleting the resource.
 - Authentication is configured separately with `RegistryAuthConfig`, targeting
-  the mirror endpoint hostname. TLS configuration is not managed here.
+  the mirror endpoint OCI URL, without a repository path. TLS configuration is not managed here.
 
 ```sh
 kubectl -n org-a get registrymirrorconfigs

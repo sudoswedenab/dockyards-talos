@@ -29,11 +29,8 @@ spec:
   scope: Namespaced
   versions:
   - additionalPrinterColumns:
-    - jsonPath: .spec.clusterRef.name
-      name: Cluster
-      type: string
-    - jsonPath: .spec.registry
-      name: Registry
+    - jsonPath: .spec.url
+      name: URL
       type: string
     - jsonPath: .status.conditions[?(@.type=='Ready')].status
       name: Ready
@@ -47,13 +44,12 @@ spec:
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
-    name: v1alpha3
+    name: v1alpha1
     schema:
       openAPIV3Schema:
         description: |-
-          RegistryMirrorConfig distributes mirrors to all non-deleting Machines of one
-          cluster. Deletion retains mirror configuration on existing nodes, avoiding
-          blocked cluster deletion when Talos APIs are unreachable.
+          RegistryMirrorConfig distributes mirrors to selected Dockyards Nodes.
+          Deletion or deselection retains mirror configuration on existing nodes.
         properties:
           apiVersion:
             description: |-
@@ -73,25 +69,9 @@ spec:
           metadata:
             type: object
           spec:
-            description: RegistryMirrorConfigSpec configures node-wide registry mirrors
-              for one cluster.
+            description: RegistryMirrorConfigSpec configures mirrors on selected Dockyards
+              Nodes.
             properties:
-              clusterRef:
-                description: |-
-                  ClusterRef identifies the owning dockyards.io Cluster in this namespace.
-                  The corresponding CAPI Cluster must have the same name.
-                properties:
-                  name:
-                    description: Name of the referenced object.
-                    maxLength: 253
-                    minLength: 1
-                    type: string
-                required:
-                - name
-                type: object
-                x-kubernetes-validations:
-                - message: clusterRef is immutable
-                  rule: self == oldSelf
               endpoints:
                 description: Endpoints are tried in order.
                 items:
@@ -99,8 +79,8 @@ spec:
                     order.
                   properties:
                     overridePath:
-                      description: OverridePath uses the URL path as supplied without
-                        adding a /v2/ suffix.
+                      description: OverridePath uses the URL path without appending
+                        /v2/.
                       type: boolean
                     url:
                       description: |-
@@ -115,23 +95,71 @@ spec:
                 minItems: 1
                 type: array
                 x-kubernetes-list-type: atomic
-              registry:
+              machineSelector:
                 description: |-
-                  Registry is the upstream hostname, optionally including a port, without a
-                  scheme or path. The special name "*" supplies mirrors for all registries.
-                maxLength: 253
-                minLength: 1
-                type: string
-                x-kubernetes-validations:
-                - message: registry is immutable
-                  rule: self == oldSelf
+                  MachineSelector matches Dockyards Node labels in this namespace.
+                  An empty selector matches all Nodes, across clusters.
+                properties:
+                  matchExpressions:
+                    description: matchExpressions is a list of label selector requirements.
+                      The requirements are ANDed.
+                    items:
+                      description: |-
+                        A label selector requirement is a selector that contains values, a key, and an operator that
+                        relates the key and values.
+                      properties:
+                        key:
+                          description: key is the label key that the selector applies
+                            to.
+                          type: string
+                        operator:
+                          description: |-
+                            operator represents a key's relationship to a set of values.
+                            Valid operators are In, NotIn, Exists and DoesNotExist.
+                          type: string
+                        values:
+                          description: |-
+                            values is an array of string values. If the operator is In or NotIn,
+                            the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                            the values array must be empty. This array is replaced during a strategic
+                            merge patch.
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                      required:
+                      - key
+                      - operator
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  matchLabels:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                      map is equivalent to an element of matchExpressions, whose key field is "key", the
+                      operator is "In", and the values array contains only "value". The requirements are ANDed.
+                    type: object
+                type: object
+                x-kubernetes-map-type: atomic
               skipFallback:
                 description: SkipFallback prevents falling back to the upstream registry.
                 type: boolean
+              url:
+                description: |-
+                  URL identifies the upstream registry, not the mirror endpoint.
+                  Use oci://* for a wildcard mirror.
+                maxLength: 512
+                pattern: ^oci://[^/?#@]+$
+                type: string
+                x-kubernetes-validations:
+                - message: url is immutable
+                  rule: self == oldSelf
             required:
-            - clusterRef
             - endpoints
-            - registry
+            - machineSelector
+            - url
             type: object
           status:
             description: RegistryMirrorConfigStatus describes the most recent reconciliation.
@@ -140,9 +168,8 @@ spec:
                 format: int32
                 type: integer
               conditions:
-                description: |-
-                  Conditions includes Ready. Applied means Talos accepted the configuration,
-                  not that a registry connection or image pull has been tested.
+                description: Ready means Talos accepted configuration, not a tested
+                  image pull.
                 items:
                   description: "Condition contains details for one aspect of the current
                     state of this API Resource.\n---\nThis struct is intended for
