@@ -16,7 +16,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -30,7 +29,6 @@ type RegistryAuthApplier interface {
 // +kubebuilder:rbac:groups=talos.dockyards.io,resources=registryauthconfigs,verbs=get;list;watch
 // +kubebuilder:rbac:groups=talos.dockyards.io,resources=registryauthconfigs/status,verbs=get;patch;update
 // +kubebuilder:rbac:groups=dockyards.io,resources=clusters;nodes,verbs=get;list;watch
-// +kubebuilder:rbac:groups=cluster.x-k8s.io,resources=clusters;machines,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
 
@@ -188,14 +186,12 @@ func (r *RegistryAuthConfigReconciler) SetupWithManager(mgr ctrl.Manager) error 
 		Watches(&talosv1.RegistryAuthConfig{}, handler.EnqueueRequestsFromMapFunc(r.relatedConfigs)).
 		Watches(&dockyardsv1.Node{}, handler.EnqueueRequestsFromMapFunc(r.relatedConfigs)).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.relatedConfigs)).
-		Watches(&clusterv1.Machine{}, handler.EnqueueRequestsFromMapFunc(r.relatedConfigs)).
-		Watches(&clusterv1.Cluster{}, handler.EnqueueRequestsFromMapFunc(r.relatedConfigs)).
 		Watches(&dockyardsv1.Cluster{}, handler.EnqueueRequestsFromMapFunc(r.relatedConfigs)).
 		Complete(r)
 }
 
 // Enqueue namespace peers even after label/selector changes stop matching.
-// A Node, Secret or Machine event may affect configurations spanning clusters.
+// A Node, Secret or Cluster event may affect configurations spanning clusters.
 func (r *RegistryAuthConfigReconciler) relatedConfigs(ctx context.Context, obj client.Object) []ctrl.Request {
 	var configs talosv1.RegistryAuthConfigList
 	if err := r.List(ctx, &configs, client.InNamespace(obj.GetNamespace())); err != nil {

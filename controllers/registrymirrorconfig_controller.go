@@ -16,7 +16,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -30,7 +29,6 @@ type RegistryMirrorApplier interface {
 // +kubebuilder:rbac:groups=talos.dockyards.io,resources=registrymirrorconfigs,verbs=get;list;watch
 // +kubebuilder:rbac:groups=talos.dockyards.io,resources=registrymirrorconfigs/status,verbs=get;patch;update
 // +kubebuilder:rbac:groups=dockyards.io,resources=clusters;nodes,verbs=get;list;watch
-// +kubebuilder:rbac:groups=cluster.x-k8s.io,resources=clusters;machines,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
 
@@ -171,8 +169,6 @@ func (r *RegistryMirrorConfigReconciler) SetupWithManager(mgr ctrl.Manager) erro
 		Watches(&talosv1.RegistryMirrorConfig{}, handler.EnqueueRequestsFromMapFunc(r.relatedConfigs)).
 		Watches(&dockyardsv1.Node{}, handler.EnqueueRequestsFromMapFunc(r.relatedConfigs)).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.relatedConfigs)).
-		Watches(&clusterv1.Machine{}, handler.EnqueueRequestsFromMapFunc(r.relatedConfigs)).
-		Watches(&clusterv1.Cluster{}, handler.EnqueueRequestsFromMapFunc(r.relatedConfigs)).
 		Watches(&dockyardsv1.Cluster{}, handler.EnqueueRequestsFromMapFunc(r.relatedConfigs)).
 		Complete(r)
 }
