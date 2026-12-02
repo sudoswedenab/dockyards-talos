@@ -151,11 +151,15 @@ spec:
     name: corporate-jcr
 ```
 
-The URL uses the **oci:// scheme and endpoint hostname**, optionally including
-a port, without a repository path, credentials, query, or fragment. With
+The URL uses **`oci://`, `docker://` or `https://` and the endpoint hostname**,
+optionally including a port, without a repository path, credentials, query, or fragment. With
 `RegistryMirrorConfig`, use the JCR mirror hostname here, not the upstream
-`docker.io` name. The scheme is stripped before writing Talos documents. Mirror and registry TLS
-configuration are not managed by this controller.
+`docker.io` name. The schemes declare registry intent: `oci://` for OCI/Docker-compatible
+images, `docker://` for explicit Docker registry intent, or `https://` for a registry
+without an image-format distinction. They are aliases, stripped before writing Talos
+documents; they do not enforce image formats or configure transport. Mirror endpoints
+control HTTP(S) transport. Registry TLS configuration is not managed by this controller.
+Helm chart downloads by clients/controllers are not redirected by node registry mirrors.
 
 - To select a node pool, use `matchLabels: {dockyards.io/node-pool-name: my-pool}`.
   Standard `matchExpressions` selectors are also supported.
@@ -232,13 +236,17 @@ spec:
   skipFallback: true
 ```
 
-- `url` identifies the **upstream** OCI registry, optionally with a port, or `oci://*` for
-  wildcard mirrors. Wildcard and registry-specific resources may coexist.
+- `url` identifies the **upstream** registry using `oci://`, `docker://` or `https://`,
+  optionally with a port. All three normalize to the same hostname[:port] key.
+  Use `oci://*`, `docker://*` or `https://*` for wildcard mirrors.
+  Wildcard and registry-specific resources may coexist.
 - Endpoints are tried in order and must be HTTP(S) URLs. `overridePath` prevents
   Talos from appending `/v2/`; `skipFallback` disables fallback to the upstream.
   Both flags default to false.
-- URLs are immutable. Selectors, endpoints and fallback settings can be updated.
-  Overlapping selectors for the same upstream conflict on shared Nodes only.
+- URLs are immutable, including their scheme. Existing `oci://` resources remain valid.
+  Selectors, endpoints and fallback settings can be updated.
+  Overlapping selectors for the same upstream conflict on shared Nodes only,
+  even when their URLs use different schemes or hostname casing.
 - Requires Talos **1.14+**. Applies `RegistryMirrorConfig` machine-config
   documents with `NO_REBOOT`, preserving auth, other mirrors, and unrelated
   configuration. Unchanged settings do not trigger an apply.

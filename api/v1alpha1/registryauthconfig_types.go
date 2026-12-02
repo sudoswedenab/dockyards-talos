@@ -17,10 +17,12 @@ type RegistryAuthConfigSpec struct {
 	// MachineSelector matches Dockyards Node labels in this namespace, not CAPI
 	// Machine labels. An empty selector matches all Nodes in the namespace.
 	MachineSelector metav1.LabelSelector `json:"machineSelector"`
-	// URL is an OCI registry URL, with an optional port but no repository path.
+	// URL is a registry URL using oci://, docker:// or https://, with an optional
+	// port but no repository path. Schemes declare intent, not transport or an
+	// enforced image format; all normalize to the same Talos registry key.
 	// For mirrored pulls, specify the mirror endpoint, not the upstream registry.
 	// +kubebuilder:validation:MaxLength=512
-	// +kubebuilder:validation:Pattern=`^oci://[^/?#@]+$`
+	// +kubebuilder:validation:Pattern=`^(oci|docker|https)://[^/?#@]+$`
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="url is immutable"
 	URL string `json:"url"`
 	// SecretRef identifies a same-namespace Secret with username/password,

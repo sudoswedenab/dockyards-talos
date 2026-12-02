@@ -300,6 +300,46 @@ func TestRegistrySelectionAndClusterCredentials(t *testing.T) {
 	}
 }
 
+func TestRegistryURLSchemes(t *testing.T) {
+	for _, kind := range []string{"auth", "mirror"} {
+		for _, scheme := range []string{"oci", "docker", "https"} {
+			t.Run(kind+"/"+scheme, func(t *testing.T) {
+				f := newRegistryFixture(t, kind, clusterSelector("production"))
+				obj := f.config(t)
+				switch config := obj.(type) {
+				case *talosv1.RegistryAuthConfig:
+					config.Spec.URL = scheme + "://DOCKER.IO"
+				case *talosv1.RegistryMirrorConfig:
+					config.Spec.URL = scheme + "://DOCKER.IO"
+				}
+				if err := f.Update(t.Context(), obj); err != nil {
+					t.Fatal(err)
+				}
+				f.run(t, 2, 2, "Applied")
+				for _, call := range f.applier.calls {
+					if call.registry != "docker.io" {
+						t.Fatalf("scheme was not normalized: %+v", call)
+					}
+				}
+				for _, peerScheme := range []string{"oci", "docker", "https"} {
+					peer := newRegistryConfig(kind, "peer", "org-a", peerScheme+"://docker.io", clusterSelector("production"))
+					if err := f.Create(t.Context(), peer); err != nil {
+						t.Fatal(err)
+					}
+					f.applier.calls = nil
+					f.run(t, 2, 0, "ConflictingConfiguration")
+					if len(f.applier.calls) != 0 {
+						t.Fatalf("conflicting registry schemes %s/%s were applied", scheme, peerScheme)
+					}
+					if err := f.Delete(t.Context(), peer); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestRegistryOverlappingSelectors(t *testing.T) {
 	for _, kind := range []string{"auth", "mirror"} {
 		for _, name := range []string{"overlap", "disjoint", "different registry", "other namespace", "wildcard"} {
@@ -594,7 +634,7 @@ func TestRegistryInputValidationAndUpdates(t *testing.T) {
 				case *talosv1.RegistryMirrorConfig:
 					switch name {
 					case "URL":
-						config.Spec.URL = "https://docker.io"
+						config.Spec.URL = "http://docker.io"
 					case "selector":
 						config.Spec.MachineSelector = badSelector
 					case "invalid endpoint":
