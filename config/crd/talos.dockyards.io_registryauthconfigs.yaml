@@ -134,10 +134,12 @@ spec:
                 type: object
               url:
                 description: |-
-                  URL is an OCI registry URL, with an optional port but no repository path.
+                  URL is a registry URL using oci://, docker:// or https://, with an optional
+                  port but no repository path. Schemes declare intent, not transport or an
+                  enforced image format; all normalize to the same Talos registry key.
                   For mirrored pulls, specify the mirror endpoint, not the upstream registry.
                 maxLength: 512
-                pattern: ^oci://[^/?#@]+$
+                pattern: ^(oci|docker|https)://[^/?#@]+$
                 type: string
                 x-kubernetes-validations:
                 - message: url is immutable

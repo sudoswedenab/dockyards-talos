@@ -22,9 +22,12 @@ type RegistryMirrorConfigSpec struct {
 	// An empty selector matches all Nodes, across clusters.
 	MachineSelector metav1.LabelSelector `json:"machineSelector"`
 	// URL identifies the upstream registry, not the mirror endpoint.
-	// Use oci://* for a wildcard mirror.
+	// Accepts oci://, docker:// or https:// with an optional port, without a path.
+	// Schemes declare intent, not transport or an enforced image format; all
+	// normalize to the same Talos registry key. Use oci://*, docker://* or
+	// https://* for a wildcard mirror.
 	// +kubebuilder:validation:MaxLength=512
-	// +kubebuilder:validation:Pattern=`^oci://[^/?#@]+$`
+	// +kubebuilder:validation:Pattern=`^(oci|docker|https)://[^/?#@]+$`
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="url is immutable"
 	URL string `json:"url"`
 	// Endpoints are tried in order.

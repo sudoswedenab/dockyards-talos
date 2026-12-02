@@ -149,9 +149,12 @@ spec:
               url:
                 description: |-
                   URL identifies the upstream registry, not the mirror endpoint.
-                  Use oci://* for a wildcard mirror.
+                  Accepts oci://, docker:// or https:// with an optional port, without a path.
+                  Schemes declare intent, not transport or an enforced image format; all
+                  normalize to the same Talos registry key. Use oci://*, docker://* or
+                  https://* for a wildcard mirror.
                 maxLength: 512
-                pattern: ^oci://[^/?#@]+$
+                pattern: ^(oci|docker|https)://[^/?#@]+$
                 type: string
                 x-kubernetes-validations:
                 - message: url is immutable

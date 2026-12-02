@@ -9,14 +9,16 @@ import (
 	"strings"
 )
 
-// RegistryFromURL converts the public OCI URL to Talos' hostname[:port] key.
+// RegistryFromURL converts an oci://, docker:// or https:// registry URL to
+// Talos' hostname[:port] key. The scheme declares intent, not transport or an
+// enforced image format.
 // Wildcards are permitted only for mirror configurations.
 func RegistryFromURL(raw string, allowWildcard bool) (string, error) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "oci" || u.Opaque != "" || u.User != nil ||
+	if err != nil || (u.Scheme != "oci" && u.Scheme != "docker" && u.Scheme != "https") || u.Opaque != "" || u.User != nil ||
 		u.Host == "" || u.Path != "" || u.RawQuery != "" || u.ForceQuery ||
 		u.Fragment != "" || strings.Contains(raw, "#") {
-		return "", errors.New("url must be oci://hostname with an optional port, without credentials, path, query, or fragment")
+		return "", errors.New("url must be oci://hostname, docker://hostname or https://hostname with an optional port, without credentials, path, query, or fragment")
 	}
 	if u.Host == "*" {
 		if allowWildcard {
