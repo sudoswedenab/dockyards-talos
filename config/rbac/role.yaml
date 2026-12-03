@@ -1,4 +1,4 @@
-# Copyright 2025 Sudo Sweden AB
+# Copyright 2026 Sudo Sweden AB
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -19,6 +19,23 @@ metadata:
   name: dockyards-talos
 rules:
 - apiGroups:
+  - cluster.x-k8s.io
+  resources:
+  - machines
+  verbs:
+  - get
+  - list
+  - patch
+  - watch
+- apiGroups:
+  - coordination.k8s.io
+  resources:
+  - leases
+  verbs:
+  - create
+  - get
+  - update
+- apiGroups:
   - ""
   resources:
   - pods
@@ -35,32 +52,9 @@ rules:
   - list
   - watch
 - apiGroups:
-  - cluster.x-k8s.io
-  resources:
-  - machines
-  verbs:
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - coordination.k8s.io
-  resources:
-  - leases
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
   - dockyards.io
   resources:
   - clusters
-  - nodes
   verbs:
   - get
   - list
@@ -71,6 +65,14 @@ rules:
   - nodeclasses
   verbs:
   - get
+- apiGroups:
+  - dockyards.io
+  resources:
+  - nodes
+  verbs:
+  - get
+  - list
+  - watch
 - apiGroups:
   - dockyards.io
   resources:
@@ -126,9 +128,7 @@ rules:
   resources:
   - registryauthconfigs/status
   verbs:
-  - get
   - patch
-  - update
 - apiGroups:
   - talos.dockyards.io
   resources:
@@ -142,6 +142,4 @@ rules:
   resources:
   - registrymirrorconfigs/status
   verbs:
-  - get
   - patch
-  - update

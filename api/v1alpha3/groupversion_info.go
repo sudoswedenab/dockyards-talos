@@ -32,7 +32,11 @@ var (
 )
 
 func addKnownTypes(scheme *runtime.Scheme) error {
-	scheme.AddKnownTypes(SchemeGroupVersion, &LinkConfig{}, &LinkConfigList{})
+	scheme.AddKnownTypes(SchemeGroupVersion,
+		&LinkConfig{}, &LinkConfigList{},
+		&RegistryAuthConfig{}, &RegistryAuthConfigList{},
+		&RegistryMirrorConfig{}, &RegistryMirrorConfigList{},
+	)
 	metav1.AddToGroupVersion(scheme, SchemeGroupVersion)
 
 	return nil

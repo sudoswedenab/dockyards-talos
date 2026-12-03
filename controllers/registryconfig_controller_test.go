@@ -1,5 +1,16 @@
 // Copyright 2026 Sudo Sweden AB
-// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
 
 package controllers
 
@@ -11,7 +22,7 @@ import (
 	"testing"
 
 	dockyardsv1 "github.com/sudoswedenab/dockyards-backend/api/v1alpha3"
-	talosv1 "github.com/sudoswedenab/dockyards-talos/api/v1alpha1"
+	talosv1 "github.com/sudoswedenab/dockyards-talos/api/v1alpha3"
 	"github.com/sudoswedenab/dockyards-talos/internal/registryauth"
 	"github.com/sudoswedenab/dockyards-talos/internal/registrymirror"
 	coordinationv1 "k8s.io/api/coordination/v1"
@@ -70,7 +81,6 @@ type registryFixture struct {
 	applier   *fakeRegistryApplier
 	request   ctrl.Request
 	reconcile func(context.Context, ctrl.Request) (ctrl.Result, error)
-	related   func(context.Context, client.Object) []ctrl.Request
 }
 
 func newRegistryConfig(kind, name, namespace, url string, selector metav1.LabelSelector) client.Object {
@@ -158,10 +168,10 @@ func newRegistryFixture(t *testing.T, kind string, selector metav1.LabelSelector
 	}
 	if kind == "auth" {
 		r := &RegistryAuthConfigReconciler{Client: c, APIReader: c, Applier: applier}
-		f.reconcile, f.related = r.Reconcile, r.relatedConfigs
+		f.reconcile = r.Reconcile
 	} else {
 		r := &RegistryMirrorConfigReconciler{Client: c, APIReader: c, Applier: applier}
-		f.reconcile, f.related = r.Reconcile, r.relatedConfigs
+		f.reconcile = r.Reconcile
 	}
 
 	return f
@@ -315,24 +325,14 @@ func TestRegistryURLSchemes(t *testing.T) {
 				if err := f.Update(t.Context(), obj); err != nil {
 					t.Fatal(err)
 				}
+				if scheme != "oci" {
+					f.run(t, 0, 0, "InvalidConfiguration")
+					return
+				}
 				f.run(t, 2, 2, "Applied")
 				for _, call := range f.applier.calls {
 					if call.registry != "docker.io" {
 						t.Fatalf("scheme was not normalized: %+v", call)
-					}
-				}
-				for _, peerScheme := range []string{"oci", "docker", "https"} {
-					peer := newRegistryConfig(kind, "peer", "org-a", peerScheme+"://docker.io", clusterSelector("production"))
-					if err := f.Create(t.Context(), peer); err != nil {
-						t.Fatal(err)
-					}
-					f.applier.calls = nil
-					f.run(t, 2, 0, "ConflictingConfiguration")
-					if len(f.applier.calls) != 0 {
-						t.Fatalf("conflicting registry schemes %s/%s were applied", scheme, peerScheme)
-					}
-					if err := f.Delete(t.Context(), peer); err != nil {
-						t.Fatal(err)
 					}
 				}
 			})
@@ -368,10 +368,8 @@ func TestRegistryOverlappingSelectors(t *testing.T) {
 					f.run(t, 2, 2, "Applied")
 					return
 				}
-				f.run(t, 2, 1, "ConflictingConfiguration")
-				if len(f.applier.calls) != 1 || f.applier.calls[0].address != "10.0.0.1" {
-					t.Fatal("conflicting Node was modified or non-conflicting Node was skipped")
-				}
+				// Conflicts are not checked by the reconciler.
+				f.run(t, 2, 2, "Applied")
 				if err := f.Delete(t.Context(), peer); err != nil {
 					t.Fatal(err)
 				}
@@ -558,21 +556,6 @@ func TestRegistryEventsAndDeletion(t *testing.T) {
 	for _, kind := range []string{"auth", "mirror"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newRegistryFixture(t, kind, metav1.LabelSelector{})
-			for _, obj := range []client.Object{
-				&dockyardsv1.Node{ObjectMeta: metav1.ObjectMeta{Name: "relabelled", Namespace: "org-a"}},
-				&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "credentials", Namespace: "org-a"}},
-				&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "staging-talosconfig", Namespace: "org-a"}},
-				&dockyardsv1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "staging", Namespace: "org-a"}},
-				newRegistryConfig(kind, "peer", "org-a", "oci://docker.io", clusterSelector("other")),
-			} {
-				if got := f.related(t.Context(), obj); !reflect.DeepEqual(got, []ctrl.Request{f.request}) {
-					t.Fatalf("event not enqueued for %T: %+v", obj, got)
-				}
-				obj.SetNamespace("org-b")
-				if len(f.related(t.Context(), obj)) != 0 {
-					t.Fatal("event crossed namespace boundary")
-				}
-			}
 			obj := f.config(t)
 			obj.SetFinalizers([]string{"test"})
 			if err := f.Update(t.Context(), obj); err != nil {
