@@ -21,8 +21,10 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	dockyardsv1 "github.com/sudoswedenab/dockyards-backend/api/v1alpha3"
 	linkconfigv1alpha3 "github.com/sudoswedenab/dockyards-talos/api/v1alpha3"
 	talosroutes "github.com/sudoswedenab/dockyards-talos/internal/routes"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -58,6 +60,12 @@ func TestLinkConfigReconciler_Reconcile_PersistsMachineAnnotation(t *testing.T) 
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
+	if err := dockyardsv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := coordinationv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
 	if err := clusterv1.AddToScheme(scheme); err != nil {
 		t.Fatalf("add cluster api scheme: %v", err)
 	}
@@ -75,6 +83,9 @@ func TestLinkConfigReconciler_Reconcile_PersistsMachineAnnotation(t *testing.T) 
 		},
 		Spec: clusterv1.MachineSpec{
 			ClusterName: "cluster-a",
+			InfrastructureRef: clusterv1.ContractVersionedObjectReference{
+				Name: "infra-1",
+			},
 		},
 		Status: clusterv1.MachineStatus{
 			Addresses: clusterv1.MachineAddresses{
@@ -117,7 +128,7 @@ func TestLinkConfigReconciler_Reconcile_PersistsMachineAnnotation(t *testing.T) 
 
 	c := fake.NewClientBuilder().
 		WithScheme(scheme).
-		WithObjects(machine, lc, secret).
+		WithObjects(machine, lc, secret, testDockyardsNodeForMachine(machine)).
 		Build()
 
 	r := &LinkConfigReconciler{
@@ -171,6 +182,12 @@ func TestLinkConfigReconciler_Reconcile_DoesNotPersistAnnotationOnInjectError(t 
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
+	if err := dockyardsv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := coordinationv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
 	if err := clusterv1.AddToScheme(scheme); err != nil {
 		t.Fatalf("add cluster api scheme: %v", err)
 	}
@@ -188,6 +205,9 @@ func TestLinkConfigReconciler_Reconcile_DoesNotPersistAnnotationOnInjectError(t 
 		},
 		Spec: clusterv1.MachineSpec{
 			ClusterName: "cluster-a",
+			InfrastructureRef: clusterv1.ContractVersionedObjectReference{
+				Name: "infra-1",
+			},
 		},
 		Status: clusterv1.MachineStatus{
 			Addresses: clusterv1.MachineAddresses{
@@ -225,7 +245,7 @@ func TestLinkConfigReconciler_Reconcile_DoesNotPersistAnnotationOnInjectError(t 
 
 	c := fake.NewClientBuilder().
 		WithScheme(scheme).
-		WithObjects(machine, lc, secret).
+		WithObjects(machine, lc, secret, testDockyardsNodeForMachine(machine)).
 		Build()
 
 	r := &LinkConfigReconciler{
@@ -248,10 +268,78 @@ func TestLinkConfigReconciler_Reconcile_DoesNotPersistAnnotationOnInjectError(t 
 	}
 }
 
+func TestLinkConfigReconciler_WaitsForDockyardsNode(t *testing.T) {
+	for _, cleanup := range []bool{false, true} {
+		t.Run(map[bool]string{false: "apply", true: "cleanup"}[cleanup], func(t *testing.T) {
+			scheme := runtime.NewScheme()
+			for _, add := range []func(*runtime.Scheme) error{
+				dockyardsv1.AddToScheme, clusterv1.AddToScheme, corev1.AddToScheme,
+				coordinationv1.AddToScheme, linkconfigv1alpha3.AddToScheme,
+			} {
+				if err := add(scheme); err != nil {
+					t.Fatal(err)
+				}
+			}
+			machine := authMachine("worker", "org-a", "production", "10.0.0.2")
+			secret := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "production-talosconfig", Namespace: "org-a"},
+				Data:       map[string][]byte{"talosconfig": []byte("fake-config")},
+			}
+			objects := []client.Object{machine, secret}
+			if cleanup {
+				state, err := json.Marshal(machineLinkConfigStateAnnotation{
+					LinkConfigName: defaultLinkConfigName,
+					StaticRoutes:   []talosroutes.Route{{Interface: "eth1"}},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				machine.Annotations = map[string]string{machineLinkConfigStateAnnKey: string(state)}
+			} else {
+				objects = append(objects, &linkconfigv1alpha3.LinkConfig{
+					ObjectMeta: metav1.ObjectMeta{Name: defaultLinkConfigName, Namespace: "org-a"},
+				})
+			}
+			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()
+			injector := &fakeRouteInjector{}
+			r := &LinkConfigReconciler{Client: c, APIReader: c, Injector: injector}
+			req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(machine)}
+			if _, err := r.Reconcile(t.Context(), req); err == nil {
+				t.Fatal("expected an error while the Dockyards Node is missing")
+			}
+			if injector.ensureRoutesCalls != 0 {
+				t.Fatal("modified routes without a Dockyards Node lock")
+			}
+			var leases coordinationv1.LeaseList
+			if err := c.List(t.Context(), &leases); err != nil {
+				t.Fatal(err)
+			}
+			if len(leases.Items) != 0 {
+				t.Fatal("created a Machine-based fallback lock")
+			}
+			if err := c.Create(t.Context(), testDockyardsNodeForMachine(machine)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.Reconcile(t.Context(), req); err != nil {
+				t.Fatal(err)
+			}
+			if injector.ensureRoutesCalls != 1 {
+				t.Fatal("did not recover after the Dockyards Node was created")
+			}
+		})
+	}
+}
+
 func TestLinkConfigReconciler_Reconcile_CleansRoutesWhenLinkConfigMissing(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
+	if err := dockyardsv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := coordinationv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
 	if err := clusterv1.AddToScheme(scheme); err != nil {
 		t.Fatalf("add cluster api scheme: %v", err)
 	}
@@ -283,7 +371,12 @@ func TestLinkConfigReconciler_Reconcile_CleansRoutesWhenLinkConfigMissing(t *tes
 				machineLinkConfigStateAnnKey: string(stateJSON),
 			},
 		},
-		Spec: clusterv1.MachineSpec{ClusterName: "cluster-a"},
+		Spec: clusterv1.MachineSpec{
+			ClusterName: "cluster-a",
+			InfrastructureRef: clusterv1.ContractVersionedObjectReference{
+				Name: "infra-1",
+			},
+		},
 		Status: clusterv1.MachineStatus{
 			Addresses: clusterv1.MachineAddresses{{Type: clusterv1.MachineInternalIP, Address: "10.0.0.11"}},
 		},
@@ -295,7 +388,7 @@ func TestLinkConfigReconciler_Reconcile_CleansRoutesWhenLinkConfigMissing(t *tes
 	}
 
 	injector := &fakeRouteInjector{}
-	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(machine, secret).Build()
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(machine, secret, testDockyardsNodeForMachine(machine)).Build()
 	r := &LinkConfigReconciler{Client: c, Injector: injector}
 
 	_, err = r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(machine)})

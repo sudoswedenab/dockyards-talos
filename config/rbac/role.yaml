@@ -59,6 +59,15 @@ rules:
 - apiGroups:
   - dockyards.io
   resources:
+  - clusters
+  - nodes
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - dockyards.io
+  resources:
   - nodeclasses
   verbs:
   - get
@@ -99,8 +108,56 @@ rules:
 - apiGroups:
   - talos.dockyards.io
   resources:
+  - discoveryserviceconfigs
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - talos.dockyards.io
+  resources:
+  - discoveryserviceconfigs/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - talos.dockyards.io
+  resources:
   - linkconfigs
   verbs:
   - get
   - list
   - watch
+- apiGroups:
+  - talos.dockyards.io
+  resources:
+  - registryauthconfigs
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - talos.dockyards.io
+  resources:
+  - registryauthconfigs/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - talos.dockyards.io
+  resources:
+  - registrymirrorconfigs
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - talos.dockyards.io
+  resources:
+  - registrymirrorconfigs/status
+  verbs:
+  - get
+  - patch
+  - update
