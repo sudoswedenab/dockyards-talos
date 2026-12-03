@@ -21,6 +21,7 @@ var (
 
 func addKnownTypes(scheme *runtime.Scheme) error {
 	scheme.AddKnownTypes(SchemeGroupVersion,
+		&DiscoveryServiceConfig{}, &DiscoveryServiceConfigList{},
 		&RegistryAuthConfig{}, &RegistryAuthConfigList{},
 		&RegistryMirrorConfig{}, &RegistryMirrorConfigList{})
 	metav1.AddToGroupVersion(scheme, SchemeGroupVersion)

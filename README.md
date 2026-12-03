@@ -2,12 +2,13 @@
 
 `dockyards-talos` is a controller-runtime based component for Talos-related control-plane tasks in Dockyards.
 
-It currently bundles five main areas of functionality:
+It currently bundles six main areas of functionality:
 
 - `Release` reconciliation for Dockyards release metadata (`dockyards.io/v1alpha3`)
 - `LinkConfig` reconciliation for Talos node routes (`talos.dockyards.io/v1alpha3`)
 - `RegistryAuthConfig` reconciliation for registry credentials on label-selected Nodes
 - `RegistryMirrorConfig` reconciliation for registry mirrors on label-selected Nodes
+- `DiscoveryServiceConfig` reconciliation for discovery services on label-selected Nodes
 - optional Talos discovery gRPC service
 
 ## What This Component Runs
@@ -20,6 +21,7 @@ Primary manager binary:
   - runs `LinkConfigReconciler`
   - runs `RegistryAuthConfigReconciler`
   - runs `RegistryMirrorConfigReconciler`
+  - runs `DiscoveryServiceConfigReconciler`
   - can optionally enable webhook handling
   - can optionally host discovery service in-process (`--enable-discovery-service=true`)
 
@@ -266,6 +268,52 @@ spec:
 ```sh
 kubectl -n org-a get registrymirrorconfigs
 kubectl -n org-a describe registrymirrorconfig production-docker
+```
+
+## Discovery Service Reconciler
+
+`DiscoveryServiceConfig` uses the same namespace-scoped Dockyards Node
+`machineSelector`, connectivity, and shared configuration locks as the registry
+controllers. It configures clients of a discovery service; it does not deploy
+the discovery server.
+
+```yaml
+apiVersion: talos.dockyards.io/v1alpha1
+kind: DiscoveryServiceConfig
+metadata:
+  name: production-discovery
+  namespace: org-a
+spec:
+  machineSelector:
+    matchLabels:
+      dockyards.io/cluster-name: production
+  name: primary
+  endpoint: https://discovery.corp.example/
+```
+
+- Requires Talos **1.14+**. Applies a named `DiscoveryServiceConfig` machine-config
+  document with `NO_REBOOT`, preserving other discovery services, registry
+  configuration, and unrelated documents. Unchanged settings do not trigger an apply.
+- `name` is the immutable Talos document name, independent of `metadata.name`.
+  `endpoint` accepts `http://`, `https://`, or `grpc://` URLs without credentials,
+  queries, or fragments. The endpoint and selector can be updated.
+- Different service names may coexist. Overlapping selectors for the same service
+  name conflict on shared Nodes only, even if the endpoints are identical.
+- Legacy `cluster.discovery` blocks are incompatible with discovery service
+  documents in Talos. Migrate them before using this controller; it will not remove
+  or convert legacy discovery settings automatically.
+- Watches Nodes, Clusters, Talos Secrets, and peer discovery configurations in the
+  namespace. Retries unavailable or failed Nodes every 30 seconds and checks drift
+  every five minutes. Paused Nodes and Clusters are not modified, and staged or
+  temporary Talos configuration is never overwritten.
+- Status reports `Ready`, observed generation, and targeted/applied counts.
+  Ready means Talos accepted the configuration, not tested discovery connectivity.
+- **Deletion or deselection retains configuration on existing Nodes**.
+  No cleanup finalizer, bootstrap/template mutation, or node rollout is performed.
+
+```sh
+kubectl -n org-a get discoveryserviceconfigs
+kubectl -n org-a describe discoveryserviceconfig production-discovery
 ```
 
 ## Release Reconciler

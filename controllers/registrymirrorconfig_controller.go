@@ -122,7 +122,7 @@ func (r *RegistryMirrorConfigReconciler) Reconcile(ctx context.Context, req ctrl
 	}
 	if base.Status.ObservedGeneration != config.Generation || base.Status.TargetedMachines != config.Status.TargetedMachines {
 		meta.SetStatusCondition(&config.Status.Conditions, metav1.Condition{
-			Type: registryReadyCondition, Status: metav1.ConditionFalse, Reason: "Reconciling",
+			Type: registryReadyCondition, Status: metav1.ConditionFalse, Reason: machineConfigReconcilingReason,
 			Message: "Distributing registry mirrors to selected Nodes", ObservedGeneration: config.Generation,
 		})
 		if err := r.Status().Update(ctx, &config); err != nil {

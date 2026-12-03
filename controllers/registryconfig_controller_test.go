@@ -149,7 +149,7 @@ func newRegistryFixture(t *testing.T, kind string, selector metav1.LabelSelector
 		objects = append(objects, node)
 	}
 	c := fake.NewClientBuilder().WithScheme(scheme).
-		WithStatusSubresource(&talosv1.RegistryAuthConfig{}, &talosv1.RegistryMirrorConfig{}, &dockyardsv1.Node{}).
+		WithStatusSubresource(&talosv1.RegistryAuthConfig{}, &talosv1.RegistryMirrorConfig{}, &talosv1.DiscoveryServiceConfig{}, &dockyardsv1.Node{}).
 		WithObjects(objects...).Build()
 	applier := &fakeRegistryApplier{}
 	f := &registryFixture{

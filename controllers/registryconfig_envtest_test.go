@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	dockyardsv1 "github.com/sudoswedenab/dockyards-backend/api/v1alpha3"
@@ -165,6 +166,75 @@ func TestRegistryAPIServer(t *testing.T) {
 					t.Fatalf("omitted machineSelector should be rejected: %v", err)
 				}
 			})
+		}
+	}
+	t.Run("discovery", func(t *testing.T) {
+		testDiscoveryAPIServer(t, c)
+	})
+}
+
+func testDiscoveryAPIServer(t *testing.T, c client.Client) {
+	t.Helper()
+	obj := &talosv1.DiscoveryServiceConfig{
+		ObjectMeta: metav1.ObjectMeta{Name: "discovery", Namespace: "org-a"},
+		Spec: talosv1.DiscoveryServiceConfigSpec{
+			MachineSelector: metav1.LabelSelector{}, Name: "primary", Endpoint: "https://discovery.example/",
+		},
+	}
+	if err := c.Create(t.Context(), obj); err != nil {
+		t.Fatal(err)
+	}
+	r := &DiscoveryServiceConfigReconciler{Client: c, APIReader: noRegistryNodesReader{Reader: c}}
+	req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(obj)}
+	for range 2 {
+		if _, err := r.Reconcile(t.Context(), req); err != nil {
+			t.Fatalf("initial discovery status update: %v", err)
+		}
+	}
+	if err := c.Get(t.Context(), req.NamespacedName, obj); err != nil {
+		t.Fatal(err)
+	}
+	body, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"targetedMachines", "appliedMachines"} {
+		value, found, err := unstructured.NestedInt64(body, "status", field)
+		if err != nil || !found || value != 0 {
+			t.Fatalf("initial status.%s not persisted as zero: found=%v value=%d err=%v", field, found, value, err)
+		}
+	}
+	obj.Spec.MachineSelector = clusterSelector("production")
+	obj.Spec.Endpoint = "grpc://new.example:443"
+	if err := c.Update(t.Context(), obj); err != nil {
+		t.Fatalf("selector and endpoint must be mutable: %v", err)
+	}
+	renamed := obj.DeepCopy()
+	renamed.Spec.Name = "secondary"
+	if err := c.Update(t.Context(), renamed); !apierrors.IsInvalid(err) {
+		t.Fatalf("expected immutable service name rejection: %v", err)
+	}
+	for _, field := range []string{"machineSelector", "name", "endpoint"} {
+		t.Run("missing "+field, func(t *testing.T) {
+			invalid := &unstructured.Unstructured{Object: map[string]interface{}{
+				"apiVersion": talosv1.SchemeGroupVersion.String(),
+				"kind":       "DiscoveryServiceConfig",
+				"metadata":   map[string]interface{}{"name": "missing-" + strings.ToLower(field), "namespace": "org-a"},
+				"spec": map[string]interface{}{
+					"machineSelector": map[string]interface{}{}, "name": "primary", "endpoint": "https://discovery.example/",
+				},
+			}}
+			unstructured.RemoveNestedField(invalid.Object, "spec", field)
+			if err := c.Create(t.Context(), invalid); !apierrors.IsInvalid(err) {
+				t.Fatalf("omitted %s should be rejected: %v", field, err)
+			}
+		})
+	}
+	for _, endpoint := range []string{"discovery.example", "ftp://discovery.example", ""} {
+		invalid := obj.DeepCopy()
+		invalid.Spec.Endpoint = endpoint
+		if err := c.Update(t.Context(), invalid); !apierrors.IsInvalid(err) {
+			t.Fatalf("invalid endpoint %q should be rejected: %v", endpoint, err)
 		}
 	}
 }

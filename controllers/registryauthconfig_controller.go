@@ -138,7 +138,7 @@ func (r *RegistryAuthConfigReconciler) Reconcile(ctx context.Context, req ctrl.R
 		base.Status.CredentialsSecretUID != config.Status.CredentialsSecretUID ||
 		base.Status.CredentialsSecretResourceVersion != config.Status.CredentialsSecretResourceVersion {
 		meta.SetStatusCondition(&config.Status.Conditions, metav1.Condition{
-			Type: registryReadyCondition, Status: metav1.ConditionFalse, Reason: "Reconciling",
+			Type: registryReadyCondition, Status: metav1.ConditionFalse, Reason: machineConfigReconcilingReason,
 			Message: "Distributing registry credentials to selected Nodes", ObservedGeneration: config.Generation,
 		})
 		if err := r.Status().Update(ctx, &config); err != nil {

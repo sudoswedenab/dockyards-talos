@@ -108,6 +108,22 @@ rules:
 - apiGroups:
   - talos.dockyards.io
   resources:
+  - discoveryserviceconfigs
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - talos.dockyards.io
+  resources:
+  - discoveryserviceconfigs/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - talos.dockyards.io
+  resources:
   - linkconfigs
   verbs:
   - get
