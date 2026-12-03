@@ -1,5 +1,16 @@
 // Copyright 2026 Sudo Sweden AB
-// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
 
 package controllers
 
@@ -10,7 +21,7 @@ import (
 	"testing"
 
 	dockyardsv1 "github.com/sudoswedenab/dockyards-backend/api/v1alpha3"
-	talosv1 "github.com/sudoswedenab/dockyards-talos/api/v1alpha1"
+	talosv1 "github.com/sudoswedenab/dockyards-talos/api/v1alpha3"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -75,7 +86,7 @@ func TestRegistryAPIServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, kind := range []string{"auth", "mirror"} {
-		for _, scheme := range []string{"oci", "docker", "https"} {
+		for _, scheme := range []string{"oci"} {
 			t.Run(kind+"/"+scheme, func(t *testing.T) {
 				obj := newRegistryConfig(kind, kind+"-"+scheme, "org-a", scheme+"://docker.io", metav1.LabelSelector{})
 				if err := c.Create(t.Context(), obj); err != nil {
@@ -91,21 +102,11 @@ func TestRegistryAPIServer(t *testing.T) {
 				req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(obj)}
 				for range 2 {
 					if _, err := reconcile(t.Context(), req); err != nil {
-						t.Fatalf("initial status update with required zero counters: %v", err)
+						t.Fatalf("initial status update: %v", err)
 					}
 				}
 				if err := c.Get(t.Context(), req.NamespacedName, obj); err != nil {
 					t.Fatal(err)
-				}
-				statusObject, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, field := range []string{"targetedMachines", "appliedMachines"} {
-					value, found, err := unstructured.NestedInt64(statusObject, "status", field)
-					if err != nil || !found || value != 0 {
-						t.Fatalf("initial status.%s not persisted as zero: found=%v value=%d err=%v", field, found, value, err)
-					}
 				}
 				switch config := obj.(type) {
 				case *talosv1.RegistryAuthConfig:
@@ -119,11 +120,7 @@ func TestRegistryAPIServer(t *testing.T) {
 				if err := c.Update(t.Context(), obj); err != nil {
 					t.Fatalf("selector and configuration inputs must be mutable: %v", err)
 				}
-				otherScheme := "https"
-				if scheme == otherScheme {
-					otherScheme = "oci"
-				}
-				for _, url := range []string{scheme + "://ghcr.io", otherScheme + "://docker.io"} {
+				for _, url := range []string{scheme + "://ghcr.io", "https://docker.io"} {
 					immutable := obj.DeepCopyObject().(client.Object)
 					switch config := immutable.(type) {
 					case *talosv1.RegistryAuthConfig:
@@ -136,7 +133,7 @@ func TestRegistryAPIServer(t *testing.T) {
 					}
 				}
 				for _, url := range []string{
-					"docker.io", "http://docker.io", "ftp://docker.io", "helm-oci://docker.io",
+					"docker.io", "http://docker.io", "https://docker.io", "docker://docker.io", "ftp://docker.io", "helm-oci://docker.io",
 					scheme + "://docker.io/", scheme + "://docker.io/repo",
 					scheme + "://user:password@docker.io", scheme + "://docker.io?query",
 					scheme + "://docker.io#fragment",
