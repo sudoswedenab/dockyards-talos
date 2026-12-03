@@ -206,12 +206,31 @@ func main() {
 	}
 
 	err = (&controllers.LinkConfigReconciler{
-		Client:   m.GetClient(),
-		Injector: talosroutes.NewTalosInjector(ctrl.Log.WithName("talos-routes")),
+		Client:    m.GetClient(),
+		APIReader: m.GetAPIReader(),
+		Injector:  talosroutes.NewTalosInjector(ctrl.Log.WithName("talos-routes")),
 	}).SetupWithManager(m)
 	if err != nil {
 		slogr.Error(err, "error creating linkconfig reconciler")
 
+		os.Exit(1)
+	}
+
+	err = (&controllers.RegistryAuthConfigReconciler{
+		Client:    m.GetClient(),
+		APIReader: m.GetAPIReader(),
+	}).SetupWithManager(m)
+	if err != nil {
+		slogr.Error(err, "error creating registry authentication reconciler")
+		os.Exit(1)
+	}
+
+	err = (&controllers.RegistryMirrorConfigReconciler{
+		Client:    m.GetClient(),
+		APIReader: m.GetAPIReader(),
+	}).SetupWithManager(m)
+	if err != nil {
+		slogr.Error(err, "error creating registry mirror reconciler")
 		os.Exit(1)
 	}
 

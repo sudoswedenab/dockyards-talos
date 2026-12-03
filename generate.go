@@ -14,6 +14,5 @@
 
 package main
 
-//go:generate go tool controller-gen rbac:roleName=dockyards-talos webhook paths="./..."
-//go:generate go tool controller-gen crd paths="./api/..." output:crd:artifacts:config=./config/crd
-//go:generate go tool addlicense -c "Sudo Sweden AB" -l apache -y "2025" .
+//go:generate go tool controller-gen object crd rbac:roleName=dockyards-talos webhook paths="./..." output:crd:artifacts:config=./config/crd
+//go:generate go tool addlicense -c "Sudo Sweden AB" -l apache -y "2026" .

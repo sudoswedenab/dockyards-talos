@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
+	configmeta "github.com/siderolabs/talos/pkg/machinery/config/types/meta"
 	netcfg "github.com/siderolabs/talos/pkg/machinery/config/types/network"
 )
 
@@ -63,7 +64,6 @@ routes:
 		t.Fatalf("unexpected managed route: %#v", lc.LinkRoutes[0])
 	}
 }
-
 
 func TestReconcileManagedLinkRoutes_ClearsRoutesWithoutDeletingLinkConfig(t *testing.T) {
 	base := []byte(strings.TrimSpace(`
@@ -129,7 +129,6 @@ routes:
 	}
 }
 
-
 func mustGetLinkConfig(t *testing.T, machineConfig []byte, iface string) *netcfg.LinkConfigV1Alpha1 {
 	t.Helper()
 
@@ -157,7 +156,7 @@ func mustGetLinkConfig(t *testing.T, machineConfig []byte, iface string) *netcfg
 
 func TestRouteConfigSignature_DefaultValues(t *testing.T) {
 	sig := routeConfigSignature(netcfg.RouteConfig{
-		RouteGateway: netcfg.Addr{Addr: netip.MustParseAddr("10.79.130.1")},
+		RouteGateway: configmeta.Addr{Addr: netip.MustParseAddr("10.79.130.1")},
 	})
 
 	if sig.Gateway != "10.79.130.1" {
