@@ -1,7 +1,18 @@
 // Copyright 2026 Sudo Sweden AB
-// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
 
-package v1alpha1
+package v1alpha3
 
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -22,12 +33,10 @@ type RegistryMirrorConfigSpec struct {
 	// An empty selector matches all Nodes, across clusters.
 	MachineSelector metav1.LabelSelector `json:"machineSelector"`
 	// URL identifies the upstream registry, not the mirror endpoint.
-	// Accepts oci://, docker:// or https:// with an optional port, without a path.
-	// Schemes declare intent, not transport or an enforced image format; all
-	// normalize to the same Talos registry key. Use oci://*, docker://* or
-	// https://* for a wildcard mirror.
+	// Accepts oci:// with an optional port, without a path. Use oci://* for a
+	// wildcard mirror.
 	// +kubebuilder:validation:MaxLength=512
-	// +kubebuilder:validation:Pattern=`^(oci|docker|https)://[^/?#@]+$`
+	// +kubebuilder:validation:Pattern=`^oci://[^/?#@]+$`
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="url is immutable"
 	URL string `json:"url"`
 	// Endpoints are tried in order.
@@ -41,8 +50,8 @@ type RegistryMirrorConfigSpec struct {
 // RegistryMirrorConfigStatus describes the most recent reconciliation.
 type RegistryMirrorConfigStatus struct {
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
-	TargetedMachines   int32 `json:"targetedMachines"`
-	AppliedMachines    int32 `json:"appliedMachines"`
+	TargetedMachines   int32 `json:"targetedMachines,omitempty"`
+	AppliedMachines    int32 `json:"appliedMachines,omitempty"`
 	// Ready means Talos accepted configuration, not a tested image pull.
 	// +listType=map
 	// +listMapKey=type

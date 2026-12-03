@@ -1,4 +1,4 @@
-# Copyright 2025 Sudo Sweden AB
+# Copyright 2026 Sudo Sweden AB
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -44,7 +44,7 @@ spec:
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
-    name: v1alpha1
+    name: v1alpha3
     schema:
       openAPIV3Schema:
         description: |-
@@ -134,12 +134,11 @@ spec:
                 type: object
               url:
                 description: |-
-                  URL is a registry URL using oci://, docker:// or https://, with an optional
-                  port but no repository path. Schemes declare intent, not transport or an
-                  enforced image format; all normalize to the same Talos registry key.
+                  URL is a registry URL using oci://, with an optional port but no
+                  repository path.
                   For mirrored pulls, specify the mirror endpoint, not the upstream registry.
                 maxLength: 512
-                pattern: ^(oci|docker|https)://[^/?#@]+$
+                pattern: ^oci://[^/?#@]+$
                 type: string
                 x-kubernetes-validations:
                 - message: url is immutable
@@ -245,9 +244,6 @@ spec:
               targetedMachines:
                 format: int32
                 type: integer
-            required:
-            - appliedMachines
-            - targetedMachines
             type: object
         required:
         - spec

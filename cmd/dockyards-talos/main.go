@@ -26,7 +26,6 @@ import (
 	"github.com/go-logr/logr"
 	discoveryv1 "github.com/siderolabs/discovery-api/api/v1alpha1/server/pb"
 	"github.com/spf13/pflag"
-	talosv1alpha1 "github.com/sudoswedenab/dockyards-talos/api/v1alpha1"
 	linkconfigv1alpha3 "github.com/sudoswedenab/dockyards-talos/api/v1alpha3"
 	"github.com/sudoswedenab/dockyards-talos/controllers"
 	"github.com/sudoswedenab/dockyards-talos/internal/discovery"
@@ -193,11 +192,6 @@ func main() {
 	if err != nil {
 		slogr.Error(err, "error adding linkconfig scheme")
 
-		os.Exit(1)
-	}
-
-	if err := talosv1alpha1.AddToScheme(m.GetScheme()); err != nil {
-		slogr.Error(err, "error adding registry config scheme")
 		os.Exit(1)
 	}
 

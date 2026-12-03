@@ -1,12 +1,23 @@
 // Copyright 2026 Sudo Sweden AB
-// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
 
 package controllers
 
 import (
 	"context"
 	"errors"
-	"net"
+	"net/netip"
 	"sort"
 
 	dockyardsv1 "github.com/sudoswedenab/dockyards-backend/api/v1alpha3"
@@ -25,11 +36,6 @@ type registryTarget struct {
 	node dockyardsv1.Node
 }
 
-type registryPeer struct {
-	selector labels.Selector
-	registry string
-}
-
 func registryTargets(ctx context.Context, reader client.Reader, namespace string, selector labels.Selector) ([]registryTarget, error) {
 	var nodes dockyardsv1.NodeList
 	if err := reader.List(ctx, &nodes, client.InNamespace(namespace), client.MatchingLabelsSelector{Selector: selector}); err != nil {
@@ -44,16 +50,6 @@ func registryTargets(ctx context.Context, reader client.Reader, namespace string
 	sort.Slice(targets, func(i, j int) bool { return targets[i].node.Name < targets[j].node.Name })
 
 	return targets, nil
-}
-
-func registryConflict(target registryTarget, registry string, peers []registryPeer) bool {
-	for _, peer := range peers {
-		if peer.registry == registry && peer.selector.Matches(labels.Set(target.node.Labels)) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // applyRegistryTarget resolves credentials independently for each Node's cluster.
@@ -98,7 +94,7 @@ func applyRegistryTarget(ctx context.Context, c client.Client, reader client.Rea
 
 func registryNodeAddress(node *dockyardsv1.Node) (string, error) {
 	for _, address := range node.Status.Addresses {
-		if ip := net.ParseIP(address); ip != nil {
+		if ip, err := netip.ParseAddr(address); err == nil {
 			return ip.String(), nil
 		}
 	}
